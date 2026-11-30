@@ -106,12 +106,12 @@ class Tools:
         candidates: list[Path] = []
         if ffmpeg:
             candidates.append(Path(ffmpeg))
-        w = shutil.which("ffmpeg")
-        if w:
-            candidates.append(Path(w))
         if tools_dir.exists():
             candidates += sorted(tools_dir.glob("**/bin/ffmpeg.exe"))
             candidates += sorted(tools_dir.glob("**/ffmpeg.exe"))
+        w = shutil.which("ffmpeg")
+        if w:
+            candidates.append(Path(w))
 
         ff = next((c for c in candidates if c.exists()), None)
         if ff is None:

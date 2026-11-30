@@ -65,8 +65,10 @@ def scan_inbox(cfg: Config) -> list[Path]:
 
 # ------------------------------------------------------------------ одно видео
 def _clip_meta(cfg: Config, clip: dict, video: Path, idx: int) -> dict:
+    title = clip.get("title") or "Фрагмент"
     return {
-        "title": clip.get("title") or "Фрагмент",
+        "title": title,
+        "banner": clip.get("banner") or title,
         "description": clip.get("description") or "",
         "hook": clip.get("hook") or "",
         "tags": list(cfg.upload.tags or []),
@@ -125,7 +127,8 @@ def process_video(cfg: Config, tools: Tools, state: State, video: Path, *,
         out_file = outdir / f"{name}.mp4"
         try:
             render.render_clip(cfg, tools, video, clip["start"], clip["end"], out_file,
-                               transcript=transcript, ass_name=f"{name}.ass")
+                               transcript=transcript, ass_name=f"{name}.ass",
+                               banner_text=meta["banner"])
         except PipelineError as e:
             LOG.error("клип %d не отрендерился: %s", i, e)
             continue

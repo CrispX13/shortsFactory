@@ -129,9 +129,10 @@ def _pick(cfg: Config, candidates: list[dict], duration: float, *, source: str) 
         end = min(duration or c["end"] + cfg.clip.pad_end, c["end"] + cfg.clip.pad_end)
         if end - start < cfg.clip.min_seconds:
             end = min(duration or start + cfg.clip.min_seconds, start + cfg.clip.min_seconds)
+        title = _auto_title(c.get("text", ""))
         out.append({"start": round(start, 2), "end": round(end, 2),
                     "score": round(float(c["score"]), 2), "text": c.get("text", ""),
-                    "title": _auto_title(c.get("text", "")), "selection": source})
+                    "title": title, "banner": title, "selection": source})
     return out
 
 
@@ -164,12 +165,13 @@ PROMPT = """Ты — продюсер вирусных YouTube Shorts. Ниже 
 
 Для каждого фрагмента придумай:
 - title: короткий цепляющий заголовок (до 70 символов, без кликбейта-обмана);
+- banner: яркий лозунг-контекст для крупной надписи сверху видео (до 55 символов, 4-8 слов), который с первой секунды объясняет зрителю контекст — КТО, О ЧЁМ и ЗАЧЕМ говорит в этом отрывке;
 - description: 1-2 предложения для описания ролика + 3-5 хештегов через пробел;
 - hook: почему это зацепит зрителя (одно предложение);
 - score: 0-100, насколько фрагмент вирусный.
 
 Ответ строго JSON без пояснений:
-{{"clips": [{{"start": 12.4, "end": 45.0, "title": "...", "description": "...", "hook": "...", "score": 87}}]}}
+{{"clips": [{{"start": 12.4, "end": 45.0, "title": "...", "banner": "...", "description": "...", "hook": "...", "score": 87}}]}}
 
 Расшифровка:
 {transcript}
@@ -213,10 +215,13 @@ def _validate_llm_clips(cfg: Config, data: dict, duration: float) -> list[dict]:
                 continue
             if start < 0 or end > duration or not cfg.clip.min_seconds <= end - start <= cfg.clip.max_seconds:
                 continue
+            title = str(c.get("title") or "Фрагмент").strip()[:95]
+            banner = str(c.get("banner") or title).strip()[:95]
             clips.append({
                 "start": round(start, 2), "end": round(end, 2),
                 "score": max(0, min(100, score)),
-                "title": str(c.get("title") or "Фрагмент").strip()[:95],
+                "title": title,
+                "banner": banner,
                 "description": str(c.get("description") or "").strip(),
                 "hook": str(c.get("hook") or "").strip(), "selection": "llm",
             })

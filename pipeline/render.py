@@ -60,8 +60,9 @@ def _filter_graph(cfg: Config, ass_name: str | None, plan: dict | None = None) -
 
 
 def render_clip(cfg: Config, tools: Tools, source: Path, start: float, end: float,
-                out: Path, *, transcript: dict | None = None, ass_name: str = "subs.ass") -> Path:
-    """Нарезать [start, end] и отрендерить вертикальный mp4 с субтитрами."""
+                out: Path, *, transcript: dict | None = None, ass_name: str = "subs.ass",
+                banner_text: str | None = None) -> Path:
+    """Нарезать [start, end] и отрендерить вертикальный mp4 с субтитрами и верхней надписью."""
     out = Path(out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     source = Path(source).resolve()  # ffmpeg запускается из каталога клипа
@@ -75,11 +76,23 @@ def render_clip(cfg: Config, tools: Tools, source: Path, start: float, end: floa
     dur = max(0.5, end - start)
 
     ass_path = None
-    if transcript and cfg.subtitles.enabled and (cfg.subtitles.style or "karaoke") != "none":
-        words = words_for_clip(transcript, start, end)
+    want_subs = bool(transcript and cfg.subtitles.enabled and (cfg.subtitles.style or "karaoke") != "none")
+    words = words_for_clip(transcript, start, end) if want_subs else []
+    active_banner = (banner_text or "").strip() if cfg.banner.enabled else ""
+    if cfg.banner.enabled and not active_banner and transcript:
+        from .select import _auto_title
+        clip_words = words_for_clip(transcript, start, end)
+        if clip_words:
+            active_banner = _auto_title(" ".join(w["word"] for w in clip_words))
+    if words or active_banner:
+        ass_path = build_ass(words, cfg, out.parent / ass_name, clip_start=start,
+                             clip_duration=dur, banner_text=active_banner or None)
         if words:
-            ass_path = build_ass(words, cfg, out.parent / ass_name, clip_start=start)
             LOG.info("субтитры: %d слов", len(words))
+        if active_banner:
+            LOG.info("верхняя надпись (%.1f с): %s",
+                     min(dur, cfg.banner.duration) if cfg.banner.duration > 0 else dur,
+                     active_banner)
 
     plan = None
     if cfg.render.reframe == "smart":

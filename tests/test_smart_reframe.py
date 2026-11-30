@@ -13,6 +13,8 @@ from pipeline.config import Config
 from pipeline.reframe import parse_frames, crop_expressions, plan_crop
 from pipeline.render import render_clip
 from pipeline.select import _transcript_batches, _validate_llm_clips, select_llm, select_clips
+from pipeline.settings_ui import update_yaml_settings
+from pipeline.subtitles import build_ass
 from pipeline.utils import PipelineError, Tools, ffprobe_info, run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,6 +94,37 @@ class DecisionTests(unittest.TestCase):
             with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "env-value"}):
                 self.assertEqual(api_key(Path(temp), cfg.select), "env-value")
 
+    def test_banner_settings_toggle_and_ass_generation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cfg_path = Path(temp) / "config.yaml"
+            cfg_path.write_text((ROOT / "config.example.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+            update_yaml_settings(cfg_path, {"banner": {"enabled": True, "duration": 7.0, "font_size": 94}})
+            loaded = Config.load(cfg_path)
+            self.assertTrue(loaded.banner.enabled)
+            self.assertEqual(loaded.banner.duration, 7.0)
+            self.assertEqual(loaded.banner.font_size, 94)
+
+            ass_file = Path(temp) / "test.ass"
+            words = [{"start": 10.0, "end": 11.0, "word": "Привет"},
+                     {"start": 11.0, "end": 12.0, "word": "мир"}]
+            build_ass(words, loaded, ass_file, clip_start=10.0, clip_duration=25.0,
+                      banner_text="Илон Маск объясняет, почему ракета взорвалась на старте")
+            content = ass_file.read_text(encoding="utf-8")
+            self.assertIn("Style: Banner,Arial Black,94,", content)
+            self.assertIn("Dialogue: 1,0:00:00.00,0:00:07.00,Banner,", content)
+            self.assertIn(r"\N", content)
+
+    def test_llm_extracts_banner_or_falls_back_to_title(self):
+        cfg = config()
+        rows = [
+            {"start": 10, "end": 40, "title": "Заголовок 1", "banner": "Кто и зачем создал этот проект", "score": 90},
+            {"start": 50, "end": 80, "title": "Заголовок 2", "score": 80},
+        ]
+        clips = _validate_llm_clips(cfg, {"clips": rows}, 100)
+        self.assertEqual(len(clips), 2)
+        self.assertEqual(clips[0]["banner"], "Кто и зачем создал этот проект")
+        self.assertEqual(clips[1]["banner"], "Заголовок 2")
+
 
 class RenderTests(unittest.TestCase):
     @classmethod
@@ -166,6 +199,43 @@ class RenderTests(unittest.TestCase):
             script.write_text(graph, encoding="utf-8")
             run([self.tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
                  "color=red:s=320x180:r=2:d=12", "-filter_complex_script", str(script), "-map", "[v0]", "-f", "null", "-"])
+
+    def test_top_banner_renders_and_disappears_after_duration(self):
+        with tempfile.TemporaryDirectory(prefix="shorts-banner-test-") as temp:
+            cfg = config()
+            cfg.root = Path(temp)
+            cfg.render.width, cfg.render.height, cfg.render.fps = 360, 640, 10
+            cfg.render.reframe = "crop"
+            cfg.render.encoder = "x264"
+            cfg.subtitles.enabled = False
+            cfg.banner.enabled = True
+            cfg.banner.duration = 2.0
+            cfg.banner.font_size = 64
+            cfg.banner.margin_v = 60
+
+            source = Path(temp) / "source.mp4"
+            run([self.tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                 "color=black:s=360x640:r=10:d=5",
+                 "-f", "lavfi", "-i", "sine=frequency=440:duration=5",
+                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)])
+            output = Path(temp) / "banner.mp4"
+            render_clip(cfg, self.tools, source, 0, 4.5, output,
+                        banner_text="КОНТЕКСТ РАЗГОВОРА СВЕРХУ")
+
+            # В 0.8 с (до истечения 2.0 с) в верхней части кадра должны быть светлые пиксели текста.
+            early = subprocess.check_output([
+                self.tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", "0.8",
+                "-i", str(output), "-frames:v", "1", "-vf", "crop=320:140:20:30",
+                "-f", "rawvideo", "-pix_fmt", "gray", "-"
+            ])
+            # В 3.2 с (после истечения 2.0 с) верхняя часть кадра снова полностью чёрная.
+            late = subprocess.check_output([
+                self.tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", "3.2",
+                "-i", str(output), "-frames:v", "1", "-vf", "crop=320:140:20:30",
+                "-f", "rawvideo", "-pix_fmt", "gray", "-"
+            ])
+            self.assertGreater(max(early), 180)
+            self.assertLess(max(late), 25)
 
 
 if __name__ == "__main__":

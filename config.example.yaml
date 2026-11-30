@@ -69,6 +69,20 @@ subtitles:
   color: "&H00FFFFFF"      # белый
   highlight: "&H0000FFFF"  # жёлтый
 
+banner:
+  enabled: false           # true — добавлять сверху крупную надпись-контекст (лозунг)
+  duration: 7.0            # через сколько секунд надпись пропадает (0 = держать весь ролик)
+  font: Arial Black
+  font_size: 92            # крупнее основных субтитров
+  bold: true
+  uppercase: false
+  outline: 8               # толстая чёрная обводка без фона
+  shadow: 0
+  margin_v: 220            # отступ сверху
+  margin_h: 60
+  max_chars: 20            # символов в строке верхней надписи
+  color: "&H00FFFFFF"      # белый
+
 render:
   width: 1080
   height: 1920

@@ -86,6 +86,9 @@ def cmd_doctor(cfg: Config, tools: Tools, state: State) -> int:
           f"штук на видео: {cfg.clip.count}")
     print(f"  субтитры: {cfg.subtitles.style if cfg.subtitles.enabled else 'выкл'} "
           f"({cfg.subtitles.font}, {cfg.subtitles.font_size}px)")
+    bn_dur = f"{cfg.banner.duration:g} с" if cfg.banner.duration > 0 else "весь ролик"
+    print(f"  верх. надпись: {'вкл' if cfg.banner.enabled else 'выкл'} "
+          f"({bn_dur}, {cfg.banner.font}, {cfg.banner.font_size}px)")
     print(f"  выход: {cfg.render.width}x{cfg.render.height}@{cfg.render.fps}, "
           f"reframe={cfg.render.reframe}, encoder={cfg.render.encoder}")
     print(f"  выгрузка: {'вкл' if cfg.upload.enabled else 'выкл'} "
@@ -122,20 +125,40 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="подробный лог")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
+    def _add_banner_args(p) -> None:
+        g = p.add_mutually_exclusive_group()
+        g.add_argument("--banner", dest="banner_enabled", action="store_true", default=None,
+                       help="включить верхнюю надпись-контекст (лозунг)")
+        g.add_argument("--no-banner", dest="banner_enabled", action="store_false", default=None,
+                       help="выключить верхнюю надпись-контекст")
+        p.add_argument("--banner-duration", type=float, default=None,
+                       help="длительность показа верхней надписи в секундах (0 = весь ролик)")
+
     p_run = sub.add_parser("run", help="один полный проход (инбокс + каналы + выгрузка)")
     p_run.add_argument("--limit", type=int, default=None, help="сколько видео обработать за проход")
     p_run.add_argument("--force", action="store_true", help="пересобрать уже обработанные")
+    _add_banner_args(p_run)
 
-    sub.add_parser("watch", help="работать постоянно: следить за папкой и каналами")
+    p_watch = sub.add_parser("watch", help="работать постоянно: следить за папкой и каналами")
+    _add_banner_args(p_watch)
 
     p_proc = sub.add_parser("process", help="обработать ссылку или файл")
     p_proc.add_argument("target")
     p_proc.add_argument("--force", action="store_true")
+    _add_banner_args(p_proc)
 
     p_preview = sub.add_parser("preview-reframe", help="проверить кадрирование файла без пересборки клипов и распознавания")
     p_preview.add_argument("target")
     p_preview.add_argument("--start", type=float, default=0)
     p_preview.add_argument("--seconds", type=float, default=15)
+    p_preview.add_argument("--banner-text", default=None, help="текст верхней надписи для превью")
+    _add_banner_args(p_preview)
+
+    p_settings = sub.add_parser("settings", help="открыть окно настроек (галочка верхней надписи и параметры)")
+    p_settings.add_argument("--banner", choices=["on", "off"], default=None,
+                            help="быстро включить/выключить верхнюю надпись в config.yaml без окна")
+    p_settings.add_argument("--duration", type=float, default=None,
+                            help="сохранить длительность показа верхней надписи (сек) в config.yaml")
 
     sub.add_parser("doctor", help="проверить окружение")
 
@@ -154,11 +177,32 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
 
+    if args.cmd == "settings":
+        from .settings_ui import open_settings_window, update_yaml_settings
+        if args.banner is not None or args.duration is not None:
+            upd: dict = {}
+            if args.banner is not None:
+                upd["enabled"] = (args.banner == "on")
+            if args.duration is not None:
+                if args.duration < 0:
+                    print("Ошибка: длительность должна быть >= 0", file=sys.stderr)
+                    return 2
+                upd["duration"] = float(args.duration)
+            update_yaml_settings(Path(args.config), {"banner": upd})
+            print(f"Настройки верхней надписи сохранены в {args.config}: {upd}")
+            return 0
+        return open_settings_window(args.config)
+
     try:
         cfg, tools, state = _boot(args)
     except PipelineError as e:
         print(f"Ошибка: {e}", file=sys.stderr)
         return 2
+
+    if getattr(args, "banner_enabled", None) is not None:
+        cfg.banner.enabled = bool(args.banner_enabled)
+    if getattr(args, "banner_duration", None) is not None:
+        cfg.banner.duration = max(0.0, float(args.banner_duration))
 
     if args.cmd == "doctor":
         return cmd_doctor(cfg, tools, state)
@@ -213,7 +257,8 @@ def main(argv: list[str] | None = None) -> int:
             transcript = json.loads(cached.read_text(encoding="utf-8")) if cached.exists() else None
             cfg.render.reframe = "smart"
             output = cfg.outbox / "previews" / f"{source.stem}_{args.start:g}_{args.seconds:g}.mp4"
-            render_clip(cfg, tools, source, args.start, min(duration, args.start+args.seconds), output, transcript=transcript)
+            render_clip(cfg, tools, source, args.start, min(duration, args.start+args.seconds), output,
+                        transcript=transcript, banner_text=args.banner_text)
             print(f"Превью: {output}")
             return 0
         except PipelineError as e:

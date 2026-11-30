@@ -42,7 +42,10 @@ Copy-Item config.example.yaml config.yaml
 .\run.cmd process "https://www.youtube.com/watch?v=VIDEO_ID"
 .\run.cmd run --limit 1
 .\run.cmd watch
+.\run.cmd settings
 ```
+
+Окно настроек также можно открыть двойным кликом по `settings.cmd` (в нём есть галочка включения верхней надписи-контекста, настройка времени её показа и размера шрифта).
 
 Результаты: `outbox/<video_id>/` — MP4, ASS, метаданные JSON, визуальный план
 `.reframe.json`, граф фильтров `.filter.txt` и `report.md`.
@@ -73,6 +76,7 @@ Copy-Item config.example.yaml config.yaml
 | `vision.min_shot_seconds` | Защита от частых непреднамеренных смен объекта |
 | `vision.smoothing_seconds` | Длительность плавного перемещения за одним объектом |
 | `render.reframe` | `smart`, `blur` или старый ручной `crop` по центру |
+| `banner.enabled`, `banner.duration` | Верхняя крупная надпись-контекст (лозунг) и время её показа в секундах (`0` = весь ролик) |
 | `upload.enabled` | Автопубликация, по умолчанию `false` |
 
 При ошибке API программа сообщает об ошибке; автоматическая подмена выбора

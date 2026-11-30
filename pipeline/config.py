@@ -110,6 +110,22 @@ class SubtitleCfg:
 
 
 @dataclass
+class BannerCfg:
+    enabled: bool = False            # верхняя надпись-контекст (лозунг)
+    duration: float = 7.0            # сколько секунд показывать (0 = весь ролик)
+    font: str = "Arial Black"
+    font_size: int = 92              # крупнее субтитров
+    bold: bool = True
+    uppercase: bool = False
+    outline: int = 8                 # толстая чёрная обводка без фона
+    shadow: int = 0
+    margin_v: int = 220              # отступ сверху
+    margin_h: int = 60
+    max_chars: int = 20              # символов в строке
+    color: str = "&H00FFFFFF"        # AABBGGRR, белый
+
+
+@dataclass
 class RenderCfg:
     width: int = 1080
     height: int = 1920
@@ -172,6 +188,7 @@ class Config:
     render: RenderCfg
     upload: UploadCfg
     vision: VisionCfg = field(default_factory=VisionCfg)
+    banner: BannerCfg = field(default_factory=BannerCfg)
 
     # ------------------------------------------------------------ каталоги
     def dir(self, name: str) -> Path:
@@ -230,4 +247,5 @@ class Config:
             render=_build(RenderCfg, raw.get("render")),
             upload=_build(UploadCfg, raw.get("upload")),
             vision=_build(VisionCfg, raw.get("vision")),
+            banner=_build(BannerCfg, raw.get("banner")),
         )
