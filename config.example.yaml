@@ -1,0 +1,97 @@
+# ============================================================================
+#  Конвейер Shorts — настройки
+#  Образец: скопируйте в config.yaml. После изменений перезапустите процесс.
+# ============================================================================
+
+paths:
+  inbox: inbox          # сюда кладёте скачанные видео (mp4/mkv/webm/mov)
+  work: work            # рабочие файлы: расшифровки, аудио, скачанное
+  outbox: outbox        # готовые вертикальные ролики + .ass + .json + report.md
+  logs: logs
+  data: data            # база состояния (state.db) и кэш моделей
+  tools: tools          # сюда распакован ffmpeg
+
+tools:
+  ffmpeg_path: null     # null = искать в tools/ или в PATH
+
+source:
+  mode: both            # inbox | channels | both
+  channels: []          # можно и здесь, но удобнее: run.cmd channels add <ссылка>
+  poll_minutes: 30      # как часто проверять каналы
+  videos_per_check: 3   # сколько новых видео с канала забирать за проверку
+  cookies_file: null    # напр. cookies.txt — если YouTube просит «подтвердите, что вы не робот»
+  cookies_from_browser: null   # или "chrome", "edge", "firefox"
+  max_height: 1080      # скачивать не выше этого качества
+
+transcribe:
+  engine: faster-whisper   # faster-whisper (локально, бесплатно) | openai (API, платно)
+  model: large-v3          # tiny|base|small|medium|large-v3
+  device: auto             # auto | cuda | cpu
+  compute_type: null       # null = float16 на GPU, int8 на CPU
+  language: null           # null = автоопределение; "ru" — принудительно русский
+  vad: true                # выкидывать тишину
+  beam_size: 5
+  openai_api_key_env: OPENAI_API_KEY
+  openai_base_url: null
+
+clip:
+  count: 5                 # сколько роликов делать из одного видео
+  min_seconds: 18
+  max_seconds: 55          # верхняя граница длительности при отборе
+  target_seconds: 32
+  pad_start: 0.15
+  pad_end: 0.35
+  min_gap: 1.5             # минимальная пауза между клипами
+  skip_first_seconds: 12   # не брать вступление
+  skip_last_seconds: 8     # не брать концовку
+
+select:
+  provider: heuristic      # heuristic — бесплатно и сразу; llm — заметно умнее
+  base_url: https://api.deepseek.com/v1
+  model: deepseek-chat
+  api_key_env: DEEPSEEK_API_KEY
+  timeout: 180
+
+subtitles:
+  enabled: true
+  style: karaoke           # karaoke (слово подсвечивается) | plain | none
+  font: Arial Black
+  font_size: 76
+  bold: true
+  uppercase: false
+  outline: 6
+  shadow: 0
+  margin_v: 420            # отступ снизу: не даём интерфейсу Shorts перекрыть текст
+  margin_h: 70
+  max_chars: 22            # символов в строке
+  color: "&H00FFFFFF"      # белый
+  highlight: "&H0000FFFF"  # жёлтый
+
+render:
+  width: 1080
+  height: 1920
+  fps: 30
+  reframe: blur            # blur — видео по центру на размытом фоне | crop — обрезка по центру
+  blur: 28
+  encoder: auto            # auto | nvenc | x264
+  crf: 20
+  preset: veryfast
+  audio_bitrate: 192k
+  loudnorm: true           # выравнивание громкости под площадки
+
+upload:
+  enabled: false           # true — сразу выгружать готовые клипы
+  platform: youtube
+  client_secret: secrets/client_secret.json
+  token_file: secrets/youtube_token.json
+  privacy: private         # private | unlisted | public
+  category_id: "22"        # 22 = People & Blogs, 24 = Entertainment, 27 = Education
+  made_for_kids: false
+  title_suffix: " #shorts"
+  description_template: |
+    {description}
+
+    Фрагмент из видео «{source_title}»: {source_url}
+
+    #shorts #нарезка {hashtags}
+  tags: [shorts, нарезка, лучшее]

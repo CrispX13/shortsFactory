@@ -1,0 +1,15 @@
+# Зависимости конвейера (ставятся в .venv через uv)
+#   uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+
+yt-dlp>=2025.1
+faster-whisper>=1.1
+numpy>=2.0
+pyyaml>=6.0
+openai>=1.40
+# GPU-инференс Whisper на Windows (cuBLAS/cuDNN внутри venv)
+nvidia-cublas-cu12
+nvidia-cudnn-cu12
+# выгрузка на YouTube
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.1
+google-auth-httplib2>=0.1
