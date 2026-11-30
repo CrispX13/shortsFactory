@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ from pathlib import Path
 
 from . import fetch, orchestrator, transcribe, upload
 from .config import Config
+from .ai import api_key, preflight, request_json
 from .state import State
 from .utils import PipelineError, Tools, ensure_nvidia_dlls, fmt_time, human_size, run, setup_logging
 
@@ -63,8 +65,10 @@ def cmd_doctor(cfg: Config, tools: Tools, state: State) -> int:
     print(f"[{ok if free > 5e9 else bad}] диск          свободно {human_size(free)} из {human_size(total)}")
 
     key_env = cfg.select.api_key_env
-    print(f"[{ok if os.environ.get(key_env) else bad}] LLM-ключ      {key_env}"
-          f"{' (задан)' if os.environ.get(key_env) else ' (не задан → эвристика)'}")
+    print(f"[{ok if api_key(cfg.root, cfg.select) else bad}] LLM-ключ      {key_env}"
+          f"{' (задан)' if api_key(cfg.root, cfg.select) else ' (не задан)'}")
+    print(f"[{ok if api_key(cfg.root, cfg.vision) else bad}] Vision-ключ   {cfg.vision.model}"
+          f"; кадрирование {cfg.render.reframe}")
 
     secret = cfg.root / cfg.upload.client_secret
     token = cfg.root / cfg.upload.token_file
@@ -128,6 +132,11 @@ def main(argv: list[str] | None = None) -> int:
     p_proc.add_argument("target")
     p_proc.add_argument("--force", action="store_true")
 
+    p_preview = sub.add_parser("preview-reframe", help="проверить кадрирование файла без пересборки клипов и распознавания")
+    p_preview.add_argument("target")
+    p_preview.add_argument("--start", type=float, default=0)
+    p_preview.add_argument("--seconds", type=float, default=15)
+
     sub.add_parser("doctor", help="проверить окружение")
 
     p_ch = sub.add_parser("channels", help="каналы для автоскачивания")
@@ -136,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("youtube-login", help="войти в YouTube (один раз)")
     sub.add_parser("models", help="скачать модель распознавания заранее (~3 ГБ)")
+    sub.add_parser("configure-deepseek", help="сохранить API-ключ локально (скрытый ввод)")
+    sub.add_parser("api-check", help="проверить текстовый и визуальный API (платные минимальные запросы)")
     sub.add_parser("upload-pending", help="выгрузить готовые, но неотправленные клипы")
 
     p_clean = sub.add_parser("clean", help="удалить временные файлы")
@@ -151,6 +162,70 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "doctor":
         return cmd_doctor(cfg, tools, state)
+
+    if args.cmd == "configure-deepseek":
+        key = getpass.getpass("DeepSeek API key (ввод скрыт): ").strip()
+        if not key or any(c.isspace() for c in key):
+            print("Ключ пустой или содержит пробелы.", file=sys.stderr)
+            return 2
+        # Fixed private path; custom providers may use their own configured paths.
+        path = cfg.root / "secrets" / "deepseek_api_key.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(key + "\n", encoding="utf-8")
+        print("Ключ сохранён в secrets/deepseek_api_key.txt (исключён из Git).")
+        return 0
+
+    if args.cmd == "api-check":
+        from .reframe import _image
+        import tempfile
+        try:
+            result = request_json(cfg.root, cfg.select, [{"role": "user", "content": 'Return JSON {"ok":true}.'}], max_tokens=256)
+            if result.get("ok") is not True:
+                raise PipelineError("Текстовый API не подтвердил JSON")
+            with tempfile.TemporaryDirectory(prefix="shorts-api-check-") as temp:
+                image = Path(temp) / "test.jpg"
+                run([tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=256x256", "-frames:v", "1", str(image)])
+                result = request_json(cfg.root, cfg.vision, [{"role": "user", "content": [
+                    {"type": "text", "text": 'What is the dominant color? Return JSON {"color":"red|green|blue|other"}.'}, _image(image),
+                ]}], max_tokens=256)
+                if result.get("color") != "red":
+                    raise PipelineError("Vision API не распознал тестовое изображение")
+            print("Текстовый и визуальный API работают.")
+            return 0
+        except PipelineError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+
+    if args.cmd == "preview-reframe":
+        from .render import render_clip
+        from .utils import ffprobe_info, media_duration
+        import math
+        try:
+            source = Path(args.target).resolve()
+            if not source.is_file():
+                raise PipelineError("Исходный файл не найден")
+            if not math.isfinite(args.start) or args.start < 0 or not math.isfinite(args.seconds) or not 1 <= args.seconds <= 120:
+                raise PipelineError("Укажите start >= 0 и seconds от 1 до 120")
+            duration = media_duration(ffprobe_info(tools.ffprobe, source))
+            if args.start >= duration:
+                raise PipelineError("Начало превью за пределами исходника")
+            cached = cfg.work / source.stem / "transcript.json"
+            transcript = json.loads(cached.read_text(encoding="utf-8")) if cached.exists() else None
+            cfg.render.reframe = "smart"
+            output = cfg.outbox / "previews" / f"{source.stem}_{args.start:g}_{args.seconds:g}.mp4"
+            render_clip(cfg, tools, source, args.start, min(duration, args.start+args.seconds), output, transcript=transcript)
+            print(f"Превью: {output}")
+            return 0
+        except PipelineError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+
+    if args.cmd in ("process", "run", "watch"):
+        try:
+            preflight(cfg)
+        except PipelineError as e:
+            print(str(e), file=sys.stderr)
+            return 2
 
     if args.cmd == "channels":
         return cmd_channels(cfg, tools, state, args.action, args.value)
@@ -216,4 +291,8 @@ def _clean(cfg: Config, *, keep_downloads: bool) -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except PipelineError as exc:
+        print(f"Ошибка: {exc}", file=sys.stderr)
+        sys.exit(2)

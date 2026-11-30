@@ -82,10 +82,12 @@ class ClipCfg:
 
 @dataclass
 class SelectCfg:
-    provider: str = "heuristic"      # heuristic | llm
+    provider: str = "llm"            # heuristic | llm
     base_url: str = "https://api.deepseek.com/v1"
-    model: str = "deepseek-chat"
+    model: str = "deepseek-flash"
     api_key_env: str = "DEEPSEEK_API_KEY"
+    api_key_file: str = "secrets/deepseek_api_key.txt"
+    allow_fallback: bool = False
     timeout: int = 180
     hooks: list[str] = field(default_factory=lambda: list(DEFAULT_HOOKS))
 
@@ -112,7 +114,7 @@ class RenderCfg:
     width: int = 1080
     height: int = 1920
     fps: int = 30
-    reframe: str = "blur"            # blur | crop
+    reframe: str = "smart"           # smart | blur | crop
     blur: int = 28
     encoder: str = "auto"            # auto | nvenc | x264
     crf: int = 20
@@ -120,6 +122,22 @@ class RenderCfg:
     audio_bitrate: str = "192k"
     loudnorm: bool = True
     bg_color: str = "black"
+
+
+@dataclass
+class VisionCfg:
+    base_url: str = "https://api.deepseek.com/v1"
+    model: str = "deepseek-flash"
+    api_key_env: str = "DEEPSEEK_API_KEY"
+    api_key_file: str = "secrets/deepseek_api_key.txt"
+    timeout: int = 180
+    sample_seconds: float = 1.0
+    max_frames: int = 120
+    batch_size: int = 12
+    frame_width: int = 768
+    min_confidence: float = 0.65
+    min_shot_seconds: float = 1.5
+    smoothing_seconds: float = 0.35
 
 
 @dataclass
@@ -153,6 +171,7 @@ class Config:
     subtitles: SubtitleCfg
     render: RenderCfg
     upload: UploadCfg
+    vision: VisionCfg = field(default_factory=VisionCfg)
 
     # ------------------------------------------------------------ каталоги
     def dir(self, name: str) -> Path:
@@ -210,4 +229,5 @@ class Config:
             subtitles=_build(SubtitleCfg, raw.get("subtitles")),
             render=_build(RenderCfg, raw.get("render")),
             upload=_build(UploadCfg, raw.get("upload")),
+            vision=_build(VisionCfg, raw.get("vision")),
         )

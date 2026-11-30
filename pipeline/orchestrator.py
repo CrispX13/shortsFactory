@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import fetch, render, select, transcribe, upload
+from .ai import preflight
 from .config import Config
 from .state import State
 from .utils import (PipelineError, Tools, VIDEO_EXTS, ffprobe_info, fmt_time,
@@ -81,6 +82,7 @@ def process_video(cfg: Config, tools: Tools, state: State, video: Path, *,
                   url: str | None = None, title: str | None = None,
                   force: bool = False, do_upload: bool | None = None) -> list[dict]:
     vid = video.stem
+    preflight(cfg)
     prev = state.get_video(vid)
     if prev and prev.get("status") == "done" and not force:
         LOG.info("«%s» уже обработано — пропускаю", video.name)

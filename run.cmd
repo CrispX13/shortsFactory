@@ -1,6 +1,6 @@
 @echo off
 rem Launcher: all user-facing messages come from Python (UTF-8), this file stays ASCII.
-chcp 65001 >nul
+"%SystemRoot%\System32\chcp.com" 65001 >nul
 setlocal
 cd /d "%~dp0"
 
