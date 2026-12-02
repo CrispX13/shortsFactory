@@ -17,9 +17,9 @@ const deletedClips = [];
 const frameModes = {wide: "Общий план", left: "Слева", center: "По центру", right: "Справа", stack: "Две панели"};
 
 async function request(path, options) {
-  const response = await fetch(path, options);
+  const response = await fetch("/edit" + path, options);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Запрос не выполнен");
+  if (!response.ok) throw new Error(data.error || data.detail || "Запрос не выполнен");
   return data;
 }
 
@@ -45,7 +45,7 @@ function message(element, value, error = false) {
 }
 
 function mediaPath(id = null) {
-  return "/media/" + encodeURIComponent(project.id) + (id ? "/" + encodeURIComponent(id) : "");
+  return "/edit/media/" + encodeURIComponent(project.id) + (id ? "/" + encodeURIComponent(id) : "");
 }
 
 function range() {
@@ -71,6 +71,7 @@ function refreshActions() {
   $("approve").disabled = busy || dirty || !clip.rendered || clip.decision === "approved" || clip.uploaded;
   $("reject").disabled = busy || clip.decision === "rejected" || clip.uploaded;
   $("download").hidden = clip.decision !== "approved" || !clip.rendered || dirty;
+  $("upload-youtube").disabled = busy || dirty || !clip.rendered || clip.decision !== "approved" || clip.uploaded;
   $("mark-start").disabled = !editable || mode !== "source" || !Number.isFinite(player.duration);
   $("mark-end").disabled = $("mark-start").disabled;
 }
@@ -265,7 +266,7 @@ function drawIntervals() {
         input.step = "0.001";
         input.required = true;
         input.value = item[key];
-        input.addEventListener("change", () => { item[key] = input.valueAsNumber; markDirty(); rangeChanged(); });
+        input.addEventListener("input", () => { item[key] = input.valueAsNumber; markDirty(); rangeChanged(); });
         label.append(input);
         row.append(label);
       }
@@ -370,6 +371,8 @@ function openClip(item) {
   $("source-duration").textContent = formatTime(project.duration);
   $("reframe").value = clip.settings.reframe || project.defaults.reframe;
   $("captions").value = clip.settings.captions || project.defaults.captions;
+  $("banner").value = clip.settings.banner || "";
+  $("banner-seconds").value = clip.settings.banner_seconds ?? 7;
   $("decision").textContent = clip.uploaded ? "Опубликован" : decisions[clip.decision];
   $("decision").className = "badge " + clip.decision;
   $("view-cut").disabled = !clip.rendered;
@@ -424,7 +427,9 @@ async function poll() {
       if (job.error) message($("edit-message"), job.error, true);
       if (job.video) await openProject(job.video, project?.id === job.video ? clip?.id : null);
     } else if (!project && entries.length) {
-      await openProject(entries[0].id);
+      const selected = new URLSearchParams(location.search);
+      await openProject(entries.some(item => item.id === selected.get("video")) ? selected.get("video") : entries[0].id,
+                        selected.get("clip"));
     }
   } catch (error) {
     message($("job"), error.message, true);
@@ -511,9 +516,9 @@ for (const name of ["start", "end"]) {
     markDirty();
     rangeChanged();
   });
-  $(name).addEventListener("change", () => { markDirty(); rangeChanged(); });
+  $(name).addEventListener("input", () => { markDirty(); rangeChanged(); });
 }
-for (const id of ["title", "reframe", "captions"]) $(id).addEventListener("input", markDirty);
+for (const id of ["title", "reframe", "captions", "banner", "banner-seconds"]) $(id).addEventListener("input", markDirty);
 $("transcript").addEventListener("toggle", drawWords);
 $("add-cut").addEventListener("click", () => addInterval(cuts, defaultInterval()));
 $("add-framing").addEventListener("click", () => addInterval(framingEdits, defaultInterval(), true));
@@ -526,7 +531,24 @@ $("editor").addEventListener("submit", event => {
     video: project.id, clip: clip.id, title: $("title").value,
     start, end, reframe: $("reframe").value, captions: $("captions").value,
     version: project.version, corrections, cuts, framing_edits: framingEdits,
+    banner: $("banner").value, banner_seconds: $("banner-seconds").valueAsNumber,
   }), $("edit-message"), () => message($("edit-message"), "Рендер выполняется. Можно продолжать просмотр."));
+});
+
+$("upload-youtube").addEventListener("click", async () => {
+  if (!window.confirm("Загрузить одобренный клип на подключённый YouTube-канал с видимостью из настроек автопилота?")) return;
+  pendingRequest = true;
+  refreshActions();
+  try {
+    const result = await post("/api/upload", {video: project.id, clip: clip.id});
+    message($("edit-message"), "Загружено на YouTube: " + result.url);
+    await openProject(project.id, clip.id);
+  } catch (error) {
+    message($("edit-message"), error.message, true);
+  } finally {
+    pendingRequest = false;
+    refreshActions();
+  }
 });
 
 for (const [id, decision] of [["approve", "approved"], ["reject", "rejected"]]) {

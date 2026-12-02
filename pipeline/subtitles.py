@@ -10,10 +10,11 @@ LOG = logging.getLogger("shorts")
 
 
 def _ts(t: float) -> str:
-    h, remainder = divmod(round(max(0.0, t) * 100), 360000)
-    m, remainder = divmod(remainder, 6000)
-    s, cs = divmod(remainder, 100)
-    return f"{h:d}:{m:02d}:{s:02d}.{cs:02d}"
+    t = max(0.0, t)
+    h = int(t // 3600)
+    m = int((t % 3600) // 60)
+    s = t % 60
+    return f"{h:d}:{m:02d}:{s:05.2f}"
 
 
 def _escape(text: str) -> str:
@@ -26,16 +27,13 @@ def _bgr(color: str) -> str:
     return f"&H{c[-6:]}&"
 
 
-def _group_lines(words: list[dict], max_chars: int, max_dur: float = 3.6, *,
-                 max_words: int = 0) -> list[list[dict]]:
+def _group_lines(words: list[dict], max_chars: int, max_dur: float = 3.6) -> list[list[dict]]:
     lines: list[list[dict]] = []
     cur: list[dict] = []
     for w in words:
         text_len = sum(len(x["word"]) + 1 for x in cur) + len(w["word"])
         dur = (w["end"] - cur[0]["start"]) if cur else 0.0
-        gap = w["start"] - cur[-1]["end"] if cur else 0.0
-        if cur and (text_len > max_chars or dur > max_dur or gap > 0.55
-                    or (max_words > 0 and len(cur) >= max_words)):
+        if cur and (text_len > max_chars or dur > max_dur):
             lines.append(cur)
             cur = []
         cur.append(w)
@@ -44,10 +42,33 @@ def _group_lines(words: list[dict], max_chars: int, max_dur: float = 3.6, *,
     return lines
 
 
+def _wrap_banner(text: str, max_chars: int, *, uppercase: bool = False) -> str:
+    """Разбить текст верхней надписи-контекста на строки по max_chars символов."""
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return ""
+    if uppercase:
+        cleaned = cleaned.upper()
+    max_chars = max(8, int(max_chars or 20))
+    lines: list[str] = []
+    cur: list[str] = []
+    for raw_word in cleaned.split(" "):
+        word = _escape(raw_word)
+        cur_len = sum(len(x) + 1 for x in cur) + len(word)
+        if cur and cur_len > max_chars:
+            lines.append(" ".join(cur))
+            cur = []
+        cur.append(word)
+    if cur:
+        lines.append(" ".join(cur))
+    return r"\N".join(lines)
+
+
 def build_ass(words: list[dict], cfg: Config, out: Path, *, clip_start: float = 0.0,
-              stacked: list[tuple[float, float]] | None = None) -> Path:
-    """Слова с абсолютными временами -> файл .ass с локальными (0 = начало клипа)."""
+              clip_duration: float | None = None, banner_text: str | None = None) -> Path:
+    """Слова с абсолютными временами + опциональный верхний баннер -> файл .ass."""
     st = cfg.subtitles
+    bn = cfg.banner
     w = cfg.render.width
     h = cfg.render.height
     uppercase = st.uppercase
@@ -62,47 +83,40 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{st.font},{st.font_size},{st.color},{st.highlight},&H00000000,&H80000000,{-1 if st.bold else 0},0,0,0,100,100,0,0,1,{st.outline},{st.shadow},2,{st.margin_h},{st.margin_h},{st.margin_v},1
+Style: Banner,{bn.font},{bn.font_size},{bn.color},{bn.color},&H00000000,&H80000000,{-1 if bn.bold else 0},0,0,0,100,100,0,0,1,{bn.outline},{bn.shadow},8,{bn.margin_h},{bn.margin_h},{bn.margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     events: list[str] = []
-    seam = f"{{\\pos({w // 2},{round(h * 0.52)})}}"
-
-    def caption(start: float, end: float, text: str) -> None:
-        spans = [start, *(edge for pair in (stacked or []) for edge in pair if start < edge < end), end]
-        for a, b in zip(spans, spans[1:]):
-            if _ts(a) == _ts(b):
-                continue
-            centered = any(lo <= (a + b) / 2 < hi for lo, hi in (stacked or []))
-            events.append(f"Dialogue: 0,{_ts(a)},{_ts(b)},Cap,,0,0,0,,{seam if centered else ''}{text}")
-
     local = [{"start": max(0.0, x["start"] - clip_start), "end": max(0.0, x["end"] - clip_start),
               "word": x["word"]} for x in words]
-    local = [x for x in local if x["end"] > 0.0 and x["word"].strip() not in ("", "—", "–", "-")]
+    local = [x for x in local if x["end"] > 0.0 and x["word"]]
 
-    lines = _group_lines(local, st.max_chars, max_words=st.max_words)
-    for line_index, line in enumerate(lines):
-        next_line = lines[line_index + 1][0]["start"] if line_index + 1 < len(lines) else float("inf")
+    if bn.enabled and banner_text:
+        wrapped = _wrap_banner(banner_text, bn.max_chars, uppercase=bn.uppercase)
+        if wrapped:
+            total_dur = clip_duration if (clip_duration and clip_duration > 0) else max((x["end"] for x in local), default=10.0)
+            if bn.duration and bn.duration > 0:
+                end_t = min(total_dur, float(bn.duration))
+            else:
+                end_t = total_dur
+            end_t = max(0.5, end_t)
+            events.append(f"Dialogue: 1,{_ts(0.0)},{_ts(end_t)},Banner,,0,0,0,,{{\\fad(120,300)}}{wrapped}")
+
+    for line in _group_lines(local, st.max_chars):
         if st.style == "plain":
             txt = _escape(" ".join(x["word"] for x in line))
             if uppercase:
                 txt = txt.upper()
-            end = min(line[-1]["end"], next_line)
-            if end > line[0]["start"]:
-                caption(line[0]["start"], end, txt)
+            events.append(f"Dialogue: 0,{_ts(line[0]['start'])},{_ts(line[-1]['end'])},Cap,,0,0,0,,{txt}")
             continue
 
         for i, cur in enumerate(line):
             start = cur["start"]
-            end = max(cur["end"], start + 0.04)
-            if i + 1 < len(line):
-                next_start = line[i + 1]["start"]
-                end = min(max(end, next_start - 0.10), next_start)
-            else:
-                end = min(end, next_line)
-            if _ts(end) == _ts(start) or end < start:
-                continue
+            end = cur["end"] if i == len(line) - 1 else max(cur["end"], line[i + 1]["start"])
+            if end - start < 0.04:
+                end = start + 0.04
             parts = []
             for j, x in enumerate(line):
                 word = _escape(x["word"])
@@ -113,7 +127,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 else:
                     parts.append(word)
             txt = " ".join(parts)
-            caption(start, end, txt)
+            events.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Cap,,0,0,0,,{txt}")
 
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(header + "\n".join(events) + "\n", encoding="utf-8")

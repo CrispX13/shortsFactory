@@ -46,10 +46,12 @@ clip:
   skip_last_seconds: 8     # не брать концовку
 
 select:
-  provider: heuristic      # heuristic — бесплатно и сразу; llm — заметно умнее
+  provider: llm            # DeepSeek: смысловой выбор фрагментов через API
   base_url: https://api.deepseek.com/v1
-  model: deepseek-chat
+  model: deepseek-flash
   api_key_env: DEEPSEEK_API_KEY
+  api_key_file: secrets/deepseek_api_key.txt
+  allow_fallback: false    # при ошибке API остановиться, не подменять выбор эвристикой
   timeout: 180
 
 subtitles:
@@ -64,16 +66,28 @@ subtitles:
   margin_v: 420            # отступ снизу: не даём интерфейсу Shorts перекрыть текст
   margin_h: 70
   max_chars: 22            # символов в строке
-  max_words: 0             # 0 = без лимита слов; 2–3 для коротких фраз по центру
   color: "&H00FFFFFF"      # белый
   highlight: "&H0000FFFF"  # жёлтый
+
+banner:
+  enabled: false           # true — добавлять сверху крупную надпись-контекст (лозунг)
+  duration: 7.0            # через сколько секунд надпись пропадает (0 = держать весь ролик)
+  font: Arial Black
+  font_size: 92            # крупнее основных субтитров
+  bold: true
+  uppercase: false
+  outline: 8               # толстая чёрная обводка без фона
+  shadow: 0
+  margin_v: 220            # отступ сверху
+  margin_h: 60
+  max_chars: 20            # символов в строке верхней надписи
+  color: "&H00FFFFFF"      # белый
 
 render:
   width: 1080
   height: 1920
   fps: 30
-  reframe: smart           # smart — по лицам и планам | blur — общий план | crop — по центру
-  stack_faces: true        # показать двух собеседников на общем плане в отдельных панелях
+  reframe: smart           # smart — визуальная модель | blur — общий план | crop — центр
   blur: 28
   encoder: auto            # auto | nvenc | x264
   crf: 20
@@ -83,7 +97,6 @@ render:
 
 upload:
   enabled: false           # true — сразу выгружать готовые клипы
-  approved_only: true      # выгружать только клипы, одобренные в студии
   platform: youtube
   client_secret: secrets/client_secret.json
   token_file: secrets/youtube_token.json
@@ -98,3 +111,18 @@ upload:
 
     #shorts #нарезка {hashtags}
   tags: [shorts, нарезка, лучшее]
+
+# В API отправляются уменьшенные кадры выбранных клипов и текст расшифровки.
+vision:
+  base_url: https://api.deepseek.com/v1
+  model: deepseek-flash
+  api_key_env: DEEPSEEK_API_KEY
+  api_key_file: secrets/deepseek_api_key.txt
+  timeout: 180
+  sample_seconds: 1.0      # шаг анализа; это не точность определения говорящего
+  max_frames: 120          # ограничение кадров на один клип
+  batch_size: 12
+  frame_width: 768
+  min_confidence: 0.65     # при неуверенности сохраняется общий план
+  min_shot_seconds: 1.5
+  smoothing_seconds: 0.35

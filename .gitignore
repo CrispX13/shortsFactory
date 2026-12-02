@@ -18,3 +18,12 @@ __pycache__/
 cookies*.txt
 client_secret*.json
 youtube_token*.json
+.playwright-mcp/
+studio/.venv/
+studio/data/
+studio/.env
+studio/.pytest_cache/
+studio/incoming/*
+!studio/incoming/.gitkeep
+studio/results/*
+!studio/results/.gitkeep

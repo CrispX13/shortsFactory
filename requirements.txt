@@ -1,4 +1,5 @@
 # Зависимости конвейера (ставятся в .venv через uv)
+-r studio/requirements.txt
 #   uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 
 yt-dlp>=2025.1

@@ -28,12 +28,13 @@ YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
 
 
 class Studio:
-    def __init__(self, cfg: Config, tools: Tools, state: State):
+    def __init__(self, cfg: Config, tools: Tools, state: State, *, media_roots: tuple[Path, ...] = ()):
         self.cfg = cfg
         self.tools = tools
         self.state = state
         self.lock = threading.Lock()
         self.job = None
+        self.media_roots = (cfg.outbox.resolve(), *(path.resolve() for path in media_roots))
 
     def _start(self, label, work):
         with self.lock:
@@ -225,7 +226,12 @@ class Studio:
         cfg.render.reframe = framing
         cfg.subtitles.style = captions
         settings = json.loads(clip["settings"] or "{}")
+        cfg.subtitles.banner = str(data.get("banner", settings.get("banner", "")))[:160]
+        cfg.subtitles.banner_seconds = min(60, max(0, float(data.get("banner_seconds", settings.get("banner_seconds", 7)))))
+        if not math.isfinite(cfg.subtitles.banner_seconds):
+            raise PipelineError("Проверьте длительность верхней надписи")
         settings.update(version=version, reframe=framing, captions=captions, corrections=corrections)
+        settings.update(banner=cfg.subtitles.banner, banner_seconds=cfg.subtitles.banner_seconds)
         settings.update(cuts=cuts, framing_edits=framing_edits, shots=[])
 
         def work():
@@ -286,7 +292,7 @@ class Studio:
         if download and clip["decision"] != "approved":
             raise PipelineError("Сначала одобрите клип")
         path = Path(clip["file"] or "").resolve()
-        if not path.is_relative_to(self.cfg.outbox.resolve()) or not path.is_file():
+        if not any(path.is_relative_to(root) for root in self.media_roots) or not path.is_file():
             raise PipelineError("Рендер клипа не найден")
         return path
 

@@ -42,6 +42,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); verti
   background: #181b22; border-bottom: 1px solid #2d313b;
 }
 .topbar > button { grid-column: 3; }
+.topbar > a { grid-column: 3; }
 .brand { display: flex; align-items: center; gap: .65rem; font-size: 1.2rem; font-weight: 780; letter-spacing: -.025em; }
 .brand-icon {
   display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem;

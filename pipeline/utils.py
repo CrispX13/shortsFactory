@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 LOG = logging.getLogger("shorts")
@@ -48,9 +49,18 @@ def setup_logging(logs_dir: Path, verbose: bool = False) -> None:
 
 
 # ---------------------------------------------------------------- процессы
+@lru_cache(maxsize=4)
+def filter_file_option(binary: str) -> str:
+    details = subprocess.run([binary, "-hide_banner", "-h", "full"], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", timeout=20)
+    return "-filter_complex_script" if "-filter_complex_script" in details.stdout else "-/filter_complex"
+
+
 def run(cmd, *, cwd: Path | str | None = None, timeout: float | None = None,
         check: bool = True, capture: bool = True) -> subprocess.CompletedProcess:
     cmd = [str(c) for c in cmd]
+    if "-filter_complex_script" in cmd:
+        cmd[cmd.index("-filter_complex_script")] = filter_file_option(cmd[0])
     LOG.debug("$ %s", " ".join(cmd))
     res = subprocess.run(
         cmd,
@@ -106,12 +116,12 @@ class Tools:
         candidates: list[Path] = []
         if ffmpeg:
             candidates.append(Path(ffmpeg))
-        w = shutil.which("ffmpeg")
-        if w:
-            candidates.append(Path(w))
         if tools_dir.exists():
             candidates += sorted(tools_dir.glob("**/bin/ffmpeg.exe"))
             candidates += sorted(tools_dir.glob("**/ffmpeg.exe"))
+        w = shutil.which("ffmpeg")
+        if w:
+            candidates.append(Path(w))
 
         ff = next((c for c in candidates if c.exists()), None)
         if ff is None:
@@ -125,12 +135,11 @@ class Tools:
         if not probe.exists():
             probe = Path(shutil.which("ffprobe") or "")
 
-        # yt-dlp из venv или PATH, затем запасной запуск Python-модуля.
+        # yt-dlp из venv, иначе через python -m yt_dlp
         exe = Path(sys.executable).with_name("yt-dlp.exe")
         if not exe.exists():
             exe = Path(sys.executable).with_name("yt-dlp")
-        installed = str(exe) if exe.is_file() else shutil.which("yt-dlp")
-        ytdlp = [installed] if installed else [sys.executable, "-m", "yt_dlp"]
+        ytdlp = [str(exe)] if exe.exists() else [sys.executable, "-m", "yt_dlp"]
 
         enc = ""
         try:

@@ -2,14 +2,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline.config import Config
-from pipeline.reframe import _layout
-from pipeline.select import select_heuristic
-from pipeline.state import State
-from pipeline.subtitles import _ts, build_ass
-from pipeline.reframe import Shot
-from pipeline.timeline import intervals, override_shots, retained
-from pipeline.utils import PipelineError
+from editor.config import Config
+from editor.reframe import _layout
+from editor.select import select_heuristic
+from editor.state import State
+from editor.subtitles import _ts, build_ass
+from editor.reframe import Shot
+from editor.timeline import intervals, override_shots, retained
+from editor.utils import PipelineError
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Shorts Factory</title>
-  <link rel="stylesheet" href="/studio.css">
-  <script defer src="/studio.js"></script>
+  <link rel="stylesheet" href="/edit/studio.css">
+  <script defer src="/edit/studio.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon" aria-hidden="true">▶</span> Shorts Factory</div>
     <div id="job" role="status" hidden></div>
-    <button class="primary" id="import-open" type="button">Добавить видео</button>
+    <a class="button primary" href="/">Конвейер и YouTube</a>
+    <button id="import-open" type="button" hidden>Добавить видео</button>
   </header>
   <main>
     <aside class="library panel" aria-label="Библиотека">
@@ -90,6 +91,10 @@
         <p class="muted">Исправьте слово. Чтобы скрыть его, оставьте поле пустым.</p>
         <div id="words" aria-label="Слова в выбранном отрезке"></div>
       </details>
+      <label for="banner">Верхняя надпись</label>
+      <input id="banner" maxlength="160" placeholder="Короткий контекст для зрителя">
+      <label for="banner-seconds">Показывать надпись, с</label>
+      <input id="banner-seconds" type="number" min="0" max="60" step="0.5" value="7">
       <p id="edit-message" role="status" hidden></p>
       <div id="editor-actions">
         <button class="primary" id="render" type="submit">Рендер MP4</button>
@@ -98,6 +103,7 @@
           <button type="button" id="reject">Отклонить</button>
         </div>
         <a id="download" class="button export" hidden download>Скачать MP4</a>
+        <button id="upload-youtube" type="button">Загрузить на YouTube</button>
       </div>
     </form>
   </main>

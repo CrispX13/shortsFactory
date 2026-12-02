@@ -82,10 +82,12 @@ class ClipCfg:
 
 @dataclass
 class SelectCfg:
-    provider: str = "heuristic"      # heuristic | llm
+    provider: str = "llm"            # heuristic | llm
     base_url: str = "https://api.deepseek.com/v1"
-    model: str = "deepseek-chat"
+    model: str = "deepseek-flash"
     api_key_env: str = "DEEPSEEK_API_KEY"
+    api_key_file: str = "secrets/deepseek_api_key.txt"
+    allow_fallback: bool = False
     timeout: int = 180
     hooks: list[str] = field(default_factory=lambda: list(DEFAULT_HOOKS))
 
@@ -103,9 +105,24 @@ class SubtitleCfg:
     margin_v: int = 420
     margin_h: int = 70
     max_chars: int = 22
-    max_words: int = 0              # 0 = ограничивать только длину строки
     color: str = "&H00FFFFFF"        # AABBGGRR, белый
     highlight: str = "&H0000FFFF"    # AABBGGRR, жёлтый
+
+
+@dataclass
+class BannerCfg:
+    enabled: bool = False            # верхняя надпись-контекст (лозунг)
+    duration: float = 7.0            # сколько секунд показывать (0 = весь ролик)
+    font: str = "Arial Black"
+    font_size: int = 92              # крупнее субтитров
+    bold: bool = True
+    uppercase: bool = False
+    outline: int = 8                 # толстая чёрная обводка без фона
+    shadow: int = 0
+    margin_v: int = 220              # отступ сверху
+    margin_h: int = 60
+    max_chars: int = 20              # символов в строке
+    color: str = "&H00FFFFFF"        # AABBGGRR, белый
 
 
 @dataclass
@@ -113,8 +130,7 @@ class RenderCfg:
     width: int = 1080
     height: int = 1920
     fps: int = 30
-    reframe: str = "blur"            # smart | blur | crop
-    stack_faces: bool = True         # smart: два разнесённых собеседника в двух панелях
+    reframe: str = "smart"           # smart | blur | crop
     blur: int = 28
     encoder: str = "auto"            # auto | nvenc | x264
     crf: int = 20
@@ -125,9 +141,24 @@ class RenderCfg:
 
 
 @dataclass
+class VisionCfg:
+    base_url: str = "https://api.deepseek.com/v1"
+    model: str = "deepseek-flash"
+    api_key_env: str = "DEEPSEEK_API_KEY"
+    api_key_file: str = "secrets/deepseek_api_key.txt"
+    timeout: int = 180
+    sample_seconds: float = 1.0
+    max_frames: int = 120
+    batch_size: int = 12
+    frame_width: int = 768
+    min_confidence: float = 0.65
+    min_shot_seconds: float = 1.5
+    smoothing_seconds: float = 0.35
+
+
+@dataclass
 class UploadCfg:
     enabled: bool = False
-    approved_only: bool = False
     platform: str = "youtube"
     client_secret: str = "secrets/client_secret.json"
     token_file: str = "secrets/youtube_token.json"
@@ -156,6 +187,8 @@ class Config:
     subtitles: SubtitleCfg
     render: RenderCfg
     upload: UploadCfg
+    vision: VisionCfg = field(default_factory=VisionCfg)
+    banner: BannerCfg = field(default_factory=BannerCfg)
 
     # ------------------------------------------------------------ каталоги
     def dir(self, name: str) -> Path:
@@ -213,4 +246,6 @@ class Config:
             subtitles=_build(SubtitleCfg, raw.get("subtitles")),
             render=_build(RenderCfg, raw.get("render")),
             upload=_build(UploadCfg, raw.get("upload")),
+            vision=_build(VisionCfg, raw.get("vision")),
+            banner=_build(BannerCfg, raw.get("banner")),
         )
