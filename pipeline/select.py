@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 
@@ -11,7 +12,21 @@ from .utils import PipelineError
 
 LOG = logging.getLogger("shorts")
 
-STRONG_END = re.compile(r"[.!?…]+$")
+STRONG_END = re.compile(r"[.!?…]+[»”\"')]*$")
+CONTEXT_START = re.compile(
+    r"^(?:в смысле|ну да|ага|угу|именно|понятно|ну вот|то есть|и потом|потому что|"
+    r"и как|как вообще|а это|а он|а она|а они|"
+    r"да\s*[,!.…]|нет\s*[,!.…])(?:\b|\s|$)", re.I,
+)
+PROMOTION = re.compile(
+    r"промокод|рекламн\w* интеграци|ссылк\w* в описани|подписывайтесь на|"
+    r"подписчик\w* на буст|"
+    r"(?:поставь|поставьте) лайк", re.I,
+)
+CONCRETE_QUESTION = re.compile(
+    r"\b(?:почему|зачем|когда|сколько|в первый раз|популярн\w*|узна[юе]т|"
+    r"что случилось|в ч[её]м разница)\b", re.I,
+)
 
 
 # ------------------------------------------------------------------ общее
@@ -37,7 +52,7 @@ def chunk_speech(words: list[dict], max_dur: float = 7.0, max_chars: int = 120) 
     """Склеить слова в смысловые куски по паузам и знакам препинания."""
     chunks: list[dict] = []
     cur: list[dict] = []
-    for i, w in enumerate(words):
+    for w in words:
         if cur:
             gap = w["start"] - cur[-1]["end"]
             dur = w["end"] - cur[0]["start"]
@@ -55,27 +70,27 @@ def chunk_speech(words: list[dict], max_dur: float = 7.0, max_chars: int = 120) 
 
 
 def _mk(words: list[dict]) -> dict:
+    text = re.sub(r"\s+([,.!?…:;»])", r"\1", " ".join(w["word"] for w in words))
     return {
         "start": words[0]["start"],
         "end": words[-1]["end"],
-        "text": " ".join(w["word"] for w in words),
+        "text": text,
         "words": words,
     }
 
 
 # ------------------------------------------------------------------ эвристика
-def _heuristic_scores(chunks: list[dict], cfg: Config, duration: float) -> list[dict]:
-    hooks = [h.lower() for h in cfg.select.hooks]
-    for c in chunks:
-        dur = max(0.5, c["end"] - c["start"])
-        words = len(c["words"])
-        density = words / dur                       # слов в секунду
-        text = c["text"].lower()
-        hook_hits = sum(1 for h in hooks if h in text)
-        numbers = len(re.findall(r"\d", text))
-        question = 1 if "?" in text else 0
-        c["score"] = density * 8 + hook_hits * 6 + min(numbers, 6) * 1.2 + question * 4
-    return chunks
+def _opening(chunk: dict, follows_pause: bool, hooks: list[str]) -> tuple[float, str]:
+    text = chunk["text"].lstrip(" —–-\"«")
+    words = len(re.findall(r"\w+", text))
+    if words < 3 or CONTEXT_START.search(text):
+        return -24, "Начало зависит от контекста"
+    if "?" in text and chunk["end"] - chunk["start"] <= 7:
+        bonus = 11 if CONCRETE_QUESTION.search(text) else 0
+        return 21 + bonus, "Вопрос в первой реплике"
+    if any(hook in text.lower() for hook in hooks):
+        return 12, "Зацепка в первой реплике"
+    return (5 if follows_pause else 0), "Самостоятельная реплика"
 
 
 def select_heuristic(cfg: Config, transcript: dict) -> list[dict]:
@@ -83,30 +98,48 @@ def select_heuristic(cfg: Config, transcript: dict) -> list[dict]:
     words = build_words(transcript)
     if not words:
         return []
-    chunks = _heuristic_scores(chunk_speech(words), cfg, duration)
+    chunks = chunk_speech(words)
+    hooks = [hook.lower() for hook in cfg.select.hooks]
 
     lo = min(cfg.clip.skip_first_seconds, max(0.0, duration * 0.1))
     hi = max(lo, duration - cfg.clip.skip_last_seconds)
 
     candidates: list[dict] = []
-    for i in range(len(chunks)):
-        acc: list[dict] = []
+    for i, first in enumerate(chunks):
+        start = first["start"]
+        if start < lo:
+            continue
+        previous = chunks[i - 1] if i else None
+        pause = not previous or start - previous["end"] >= 0.45
+        opening, reason = _opening(first, pause, hooks)
+        if previous and not pause and not STRONG_END.search(previous["text"]):
+            opening -= 16
+        words_in_window = 0
+        silence = 0.0
+        previous_end = start
+        text_chunks = []
+        promotion = False
         for j in range(i, len(chunks)):
-            acc.append(chunks[j])
-            dur = acc[-1]["end"] - acc[0]["start"]
-            if dur > cfg.clip.max_seconds:
+            last = chunks[j]
+            end = last["end"]
+            dur = end - start
+            if end > hi or dur > cfg.clip.max_seconds:
                 break
-            if dur >= cfg.clip.min_seconds:
-                if acc[0]["start"] < lo or acc[-1]["end"] > hi:
-                    continue
-                score = sum(c["score"] for c in acc) / (len(acc) ** 0.5)
-                if dur > cfg.clip.target_seconds * 1.6:
-                    score *= 0.85
-                candidates.append({
-                    "start": acc[0]["start"], "end": acc[-1]["end"],
-                    "text": " ".join(c["text"] for c in acc),
-                    "score": score, "words": [w for c in acc for w in c["words"]],
-                })
+            text_chunks.append(last["text"])
+            words_in_window += len(last["words"])
+            silence += max(0.0, last["start"] - previous_end - 1.4)
+            previous_end = end
+            promotion = promotion or bool(PROMOTION.search(last["text"]))
+            if dur < cfg.clip.min_seconds or promotion:
+                continue
+            finish = 9 if STRONG_END.search(last["text"]) else -8
+            if "?" in last["text"] or len(re.findall(r"\w+", last["text"])) < 2:
+                finish -= 6
+            density = min(words_in_window / dur, 4)
+            distance = max(0.0, abs(dur - cfg.clip.target_seconds) - 6)
+            score = 35 + opening + finish + density * 3 - distance * 0.55 - silence * 1.5
+            candidates.append({"start": start, "end": end, "text": " ".join(text_chunks),
+                               "score": score, "reason": reason})
     return _pick(cfg, candidates, duration, source="heuristic")
 
 
@@ -116,23 +149,20 @@ def _pick(cfg: Config, candidates: list[dict], duration: float, *, source: str) 
     for c in candidates:
         if len(chosen) >= cfg.clip.count:
             break
-        if c["end"] - c["start"] < cfg.clip.min_seconds:
+        length = c["end"] - c["start"]
+        if not cfg.clip.min_seconds <= length <= cfg.clip.max_seconds:
             continue
-        if any(not (c["end"] + cfg.clip.min_gap < o["start"] or o["end"] + cfg.clip.min_gap < c["start"])
+        extra = cfg.clip.max_seconds - length
+        start = max(0.0, c["start"] - min(cfg.clip.pad_start, extra / 2))
+        end = min(duration or float("inf"), c["end"] + min(cfg.clip.pad_end, extra / 2))
+        if any(not (end + cfg.clip.min_gap <= o["start"] or o["end"] + cfg.clip.min_gap <= start)
                for o in chosen):
             continue
-        chosen.append(c)
+        chosen.append({**c, "start": round(start, 3), "end": round(end, 3)})
     chosen.sort(key=lambda c: c["start"])
-    out = []
-    for c in chosen:
-        start = max(0.0, c["start"] - cfg.clip.pad_start)
-        end = min(duration or c["end"] + cfg.clip.pad_end, c["end"] + cfg.clip.pad_end)
-        if end - start < cfg.clip.min_seconds:
-            end = min(duration or start + cfg.clip.min_seconds, start + cfg.clip.min_seconds)
-        out.append({"start": round(start, 2), "end": round(end, 2),
-                    "score": round(float(c["score"]), 2), "text": c.get("text", ""),
-                    "title": _auto_title(c.get("text", "")), "selection": source})
-    return out
+    return [{**c, "score": round(c["score"], 2), "selection": source,
+             "title": c.get("title") or _auto_title(c.get("text", ""))}
+            for c in chosen]
 
 
 def _auto_title(text: str) -> str:
@@ -222,25 +252,24 @@ def select_llm(cfg: Config, transcript: dict, *, attempt: int = 1) -> list[dict]
     for c in data.get("clips") or []:
         try:
             start, end = float(c["start"]), float(c["end"])
+            score = float(c.get("score") or 0)
         except (KeyError, TypeError, ValueError):
+            continue
+        if not all(map(math.isfinite, (start, end, score))):
             continue
         start = max(0.0, start)
         end = min(duration or end, end)
-        if end - start < cfg.clip.min_seconds * 0.7 or end - start > cfg.clip.max_seconds + 5:
-            continue
         clips.append({
-            "start": round(start, 2), "end": round(end, 2),
-            "score": float(c.get("score") or 0),
+            "start": start, "end": end,
+            "score": min(100, max(0, score)),
             "title": (c.get("title") or "").strip()[:95] or _auto_title(c.get("text", "")),
             "description": (c.get("description") or "").strip(),
             "hook": (c.get("hook") or "").strip(),
             "selection": "llm",
         })
+    clips = _pick(cfg, clips, duration, source="llm")
     if not clips:
         raise PipelineError("LLM вернул пустой список фрагментов")
-    clips.sort(key=lambda c: -c["score"])
-    clips = clips[: cfg.clip.count]
-    clips.sort(key=lambda c: c["start"])
     LOG.info("LLM выбрал %d фрагментов", len(clips))
     return clips
 

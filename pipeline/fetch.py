@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from .config import Config
-from .utils import PipelineError, Tools, run
+from .utils import PipelineError, Tools, VIDEO_EXTS, run
 
 LOG = logging.getLogger("shorts")
 
@@ -98,7 +98,7 @@ def _ytdlp_base(cfg: Config, tools: Tools) -> list[str]:
 
 
 def download(url: str, cfg: Config, tools: Tools, *, max_height: int | None = None) -> tuple[Path, dict]:
-    """Скачать видео по ссылке. Возвращает (путь к mp4, метаданные)."""
+    """Скачать видео по ссылке. Возвращает (путь к видео, метаданные)."""
     cfg.downloads.mkdir(parents=True, exist_ok=True)
     h = max_height or cfg.source.max_height
     fmt = f"bv*[height<={h}]+ba/b[height<={h}]/b"
@@ -118,7 +118,7 @@ def download(url: str, cfg: Config, tools: Tools, *, max_height: int | None = No
     path: Path | None = None
     for ln in reversed(lines):
         p = Path(ln)
-        if p.suffix.lower() == ".mp4" and p.exists():
+        if p.suffix.lower() in VIDEO_EXTS and p.is_file():
             path = p
             break
     if path is None:

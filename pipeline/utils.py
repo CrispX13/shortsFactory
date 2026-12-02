@@ -125,11 +125,12 @@ class Tools:
         if not probe.exists():
             probe = Path(shutil.which("ffprobe") or "")
 
-        # yt-dlp из venv, иначе через python -m yt_dlp
+        # yt-dlp из venv или PATH, затем запасной запуск Python-модуля.
         exe = Path(sys.executable).with_name("yt-dlp.exe")
         if not exe.exists():
             exe = Path(sys.executable).with_name("yt-dlp")
-        ytdlp = [str(exe)] if exe.exists() else [sys.executable, "-m", "yt_dlp"]
+        installed = str(exe) if exe.is_file() else shutil.which("yt-dlp")
+        ytdlp = [installed] if installed else [sys.executable, "-m", "yt_dlp"]
 
         enc = ""
         try:

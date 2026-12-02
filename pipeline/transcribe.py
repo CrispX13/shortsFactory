@@ -5,6 +5,8 @@ import json
 import logging
 import os
 import shutil
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +34,12 @@ REPOS = {
     "large-v3-turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
     "turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
 }
-MODEL_FILES = ["config.json", "preprocessor_config.json", "tokenizer.json", "vocabulary.json", "model.bin"]
+JSON_VOCAB_MODELS = {"large-v3", "large-v3-turbo", "turbo"}
+
+
+def _model_files(name: str) -> tuple[str, ...]:
+    vocab = ("preprocessor_config.json", "vocabulary.json") if name in JSON_VOCAB_MODELS else ("vocabulary.txt",)
+    return ("config.json", "tokenizer.json", *vocab, "model.bin")
 
 
 # ------------------------------------------------------------------ модель
@@ -40,9 +47,13 @@ def model_dir(cfg: Config, name: str | None = None) -> Path:
     return cfg.data / "models" / f"faster-whisper-{name or cfg.transcribe.model}"
 
 
-def _model_ready(path: Path) -> bool:
-    mb = path / "model.bin"
-    return mb.exists() and mb.stat().st_size > 50 * 1024 * 1024 and (path / "config.json").exists()
+def _model_file_ready(path: Path) -> bool:
+    minimum = 50 * 1024 * 1024 if path.name == "model.bin" else 0
+    return path.is_file() and path.stat().st_size > minimum
+
+
+def _model_ready(path: Path, name: str) -> bool:
+    return all(_model_file_ready(path / filename) for filename in _model_files(name))
 
 
 def download_model(cfg: Config, name: str | None = None, *, visible: bool = True) -> Path | None:
@@ -57,28 +68,34 @@ def download_model(cfg: Config, name: str | None = None, *, visible: bool = True
         return None
     dest = model_dir(cfg, name)
     dest.mkdir(parents=True, exist_ok=True)
-    if _model_ready(dest):
+    if _model_ready(dest, name):
         LOG.info("модель уже скачана: %s", dest)
         return dest
 
     base = f"https://huggingface.co/{repo}/resolve/main"
     curl = shutil.which("curl") or "curl"
-    LOG.info("скачиваю модель %s (~3 ГБ при large-v3), один раз…", name)
-    for fname in MODEL_FILES:
+    LOG.info("скачиваю модель %s, один раз…", name)
+    for fname in _model_files(name):
         target = dest / fname
+        if _model_file_ready(target):
+            continue
+        partial = target.with_name(fname + ".part")
         url = f"{base}/{fname}"
         for attempt in (1, 2, 3):
-            cmd = [curl, "-L", "--fail", "--retry", "5", "--retry-delay", "3",
-                   "--connect-timeout", "30", "-o", str(target)]
-            if target.exists() and target.stat().st_size > 0:
+            cmd = [curl, "-L", "--fail", "--retry", "2", "--retry-delay", "3",
+                   "--connect-timeout", "20", "-o", str(partial)]
+            if partial.is_file() and partial.stat().st_size > 0:
                 cmd += ["-C", "-"]
             cmd.append(url)
             res = run(cmd, capture=not visible, check=False, timeout=7200)
-            if res.returncode == 0:
+            if res.returncode == 0 and partial.is_file() and partial.stat().st_size > 0:
+                partial.replace(target)
                 break
+            if res.returncode in (22, 33):
+                partial.unlink(missing_ok=True)
             LOG.warning("файл %s: попытка %d не удалась (curl %s)", fname, attempt, res.returncode)
-    if not _model_ready(dest):
-        raise PipelineError(f"не удалось скачать модель {name} в {dest}")
+        if not _model_file_ready(target):
+            raise PipelineError(f"не удалось скачать {fname} модели {name} в {dest}")
     LOG.info("модель готова: %s (%.1f ГБ)", dest.name,
              sum(p.stat().st_size for p in dest.glob("*")) / 1e9)
     return dest
@@ -86,7 +103,7 @@ def download_model(cfg: Config, name: str | None = None, *, visible: bool = True
 
 def _model_ref(cfg: Config) -> str:
     d = model_dir(cfg)
-    if _model_ready(d):
+    if _model_ready(d, cfg.transcribe.model):
         return str(d)
     return cfg.transcribe.model  # запасной путь: пусть решает huggingface_hub
 
@@ -126,11 +143,11 @@ def _pick_device(cfg: Config) -> tuple[str, str]:
     return device, compute
 
 
-def _whisper_model(cfg: Config):
+def _whisper_model(cfg: Config, *, cpu_only: bool = False):
     ensure_nvidia_dlls()
     from faster_whisper import WhisperModel
 
-    device, compute = _pick_device(cfg)
+    device, compute = ("cpu", "int8") if cpu_only else _pick_device(cfg)
     ref = _model_ref(cfg)
     key = (ref, device, compute)
     if key in _MODELS:
@@ -169,7 +186,8 @@ def _words_from_segments(segments) -> list[dict]:
     return out
 
 
-def _transcribe_local(cfg: Config, tools: Tools, video: Path, work: Path) -> dict:
+def _transcribe_local(cfg: Config, tools: Tools, video: Path, work: Path, *,
+                      progress: Callable[[float, float], None] | None = None) -> dict:
     download_model(cfg)
     model = _whisper_model(cfg)
     pcm = extract_audio(tools, video, work / "audio.s16")
@@ -184,15 +202,39 @@ def _transcribe_local(cfg: Config, tools: Tools, video: Path, work: Path) -> dic
         condition_on_previous_text=False,
         vad_filter=cfg.transcribe.vad,
     )
+    def recognize(current):
+        segments, info = current.transcribe(audio, **params)
+        next_update = 60.0
+        next_report = 0.0
+        words = []
+        for segment in segments:
+            words.extend(_words_from_segments((segment,)))
+            if progress and segment.end >= next_report:
+                progress(segment.end, info.duration)
+                next_report = segment.end + 4
+            if segment.end >= next_update:
+                LOG.info("расшифровано: %.0f из %.0f с", segment.end, info.duration)
+                next_update = segment.end + 60
+        return words, info
+
     try:
-        segments, info = model.transcribe(audio, **params)
-        segs = _words_from_segments(list(segments))
+        segs, info = recognize(model)
     except Exception as e:
-        if params.get("vad_filter"):
-            LOG.warning("VAD не сработал (%s) — повтор без него", e)
+        if model.model.device == "cuda":
+            LOG.warning("GPU-инференс остановился (%s) — повтор на CPU/int8", e)
+            model = _whisper_model(cfg, cpu_only=True)
+            try:
+                segs, info = recognize(model)
+            except Exception:
+                if not params["vad_filter"]:
+                    raise
+                LOG.warning("повтор на CPU без VAD")
+                params["vad_filter"] = False
+                segs, info = recognize(model)
+        elif params.get("vad_filter"):
+            LOG.warning("распознавание с VAD не сработало (%s) — повтор без него", e)
             params["vad_filter"] = False
-            segments, info = model.transcribe(audio, **params)
-            segs = _words_from_segments(list(segments))
+            segs, info = recognize(model)
         else:
             raise
     return {
@@ -262,23 +304,38 @@ def ensure_model(cfg: Config, *, visible: bool = True) -> str:
 
 
 # ------------------------------------------------------------------ вход
-def transcribe(cfg: Config, tools: Tools, video: Path, *, force: bool = False) -> dict:
+def transcribe(cfg: Config, tools: Tools, video: Path, *, force: bool = False,
+               progress: Callable[[float, float], None] | None = None) -> dict:
     """Вернуть транскрипт (кэшируется в work/<video>/transcript.json)."""
     work = cfg.work / video.stem
     work.mkdir(parents=True, exist_ok=True)
     cache = work / "transcript.json"
     if cache.exists() and not force:
-        LOG.info("транскрипт из кэша: %s", cache.name)
-        return json.loads(cache.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(cache.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("segments"), list):
+                LOG.info("транскрипт из кэша: %s", cache.name)
+                return data
+        except (UnicodeError, json.JSONDecodeError):
+            LOG.warning("повреждён кэш расшифровки: %s", cache)
 
     LOG.info("расшифровка: %s", video.name)
     engine = (cfg.transcribe.engine or "faster-whisper").lower()
     if engine in ("openai", "api", "whisper-api"):
         data = _transcribe_openai(cfg, tools, video, work)
     else:
-        data = _transcribe_local(cfg, tools, video, work)
+        data = _transcribe_local(cfg, tools, video, work, progress=progress)
 
-    cache.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=work,
+                                         delete=False, suffix=".tmp") as stream:
+            temp = Path(stream.name)
+            json.dump(data, stream, ensure_ascii=False, indent=1)
+        temp.replace(cache)
+    finally:
+        if temp:
+            temp.unlink(missing_ok=True)
     words = sum(len(s["words"]) for s in data["segments"])
     LOG.info("расшифровка готова: %d фрагментов, %d слов, язык %s",
              len(data["segments"]), words, data.get("language"))

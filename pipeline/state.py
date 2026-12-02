@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,6 +38,13 @@ CREATE TABLE IF NOT EXISTS clips (
     FOREIGN KEY (video_id) REFERENCES videos(id)
 );
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS deleted_clips (clip_id TEXT PRIMARY KEY REFERENCES clips(id));
+CREATE TABLE IF NOT EXISTS clip_reviews (
+    clip_id     TEXT PRIMARY KEY,
+    decision    TEXT NOT NULL DEFAULT 'draft',
+    settings    TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY (clip_id) REFERENCES clips(id)
+);
 CREATE INDEX IF NOT EXISTS idx_clips_video ON clips(video_id);
 """
 
@@ -51,13 +59,18 @@ class State:
         self.path = path
         self._lock = threading.Lock()
         with self._conn() as c:
+            c.execute("PRAGMA journal_mode=WAL")
             c.executescript(SCHEMA)
 
-    def _conn(self) -> sqlite3.Connection:
+    @contextmanager
+    def _conn(self):
         conn = sqlite3.connect(self.path, timeout=30)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
+        try:
+            conn.row_factory = sqlite3.Row
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     # ------------------------------------------------------------- видео
     def add_video(self, vid: str, *, url: str | None = None, title: str | None = None,
@@ -98,6 +111,15 @@ class State:
         with self._conn() as c:
             return {r["id"] for r in c.execute("SELECT id FROM videos").fetchall()}
 
+    def list_videos(self) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT v.*, (SELECT COUNT(*) FROM clips c WHERE c.video_id=v.id "
+                "AND NOT EXISTS (SELECT 1 FROM deleted_clips d WHERE d.clip_id=c.id)) AS clip_count "
+                "FROM videos v ORDER BY updated_at DESC, id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     # ------------------------------------------------------------- клипы
     def add_clip(self, clip: dict) -> None:
         now = _now()
@@ -116,17 +138,70 @@ class State:
                  clip.get("description"), json.dumps(clip.get("tags") or [], ensure_ascii=False),
                  1 if clip.get("uploaded") else 0, now, now),
             )
+            reason = clip.get("reason") or clip.get("hook")
+            if reason:
+                c.execute(
+                    "INSERT INTO clip_reviews (clip_id, settings) VALUES (?,?) "
+                    "ON CONFLICT(clip_id) DO NOTHING",
+                    (clip["id"], json.dumps({"reason": reason}, ensure_ascii=False)),
+                )
 
     def clips_for(self, video_id: str) -> list[dict]:
         with self._conn() as c:
             rows = c.execute("SELECT * FROM clips WHERE video_id=? ORDER BY id", (video_id,)).fetchall()
         return [dict(r) for r in rows]
 
-    def pending_clips(self) -> list[dict]:
+    def reviewed_clips(self, video_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT c.*, COALESCE(r.decision, 'draft') AS decision, r.settings "
+                "FROM clips c LEFT JOIN clip_reviews r ON r.clip_id=c.id "
+                "WHERE c.video_id=? AND NOT EXISTS (SELECT 1 FROM deleted_clips d WHERE d.clip_id=c.id) "
+                "ORDER BY c.id",
+                (video_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_clip_deleted(self, video_id: str, clip_id: str, deleted: bool) -> bool:
+        with self._lock, self._conn() as c:
+            if not c.execute("SELECT 1 FROM clips WHERE id=? AND video_id=?", (clip_id, video_id)).fetchone():
+                return False
+            if deleted:
+                c.execute("INSERT OR IGNORE INTO deleted_clips (clip_id) VALUES (?)", (clip_id,))
+            else:
+                c.execute("DELETE FROM deleted_clips WHERE clip_id=?", (clip_id,))
+            return True
+
+    def set_clip_decision(self, clip_id: str, decision: str) -> None:
+        with self._lock, self._conn() as c:
+            c.execute(
+                "INSERT INTO clip_reviews (clip_id, decision) VALUES (?,?) "
+                "ON CONFLICT(clip_id) DO UPDATE SET decision=excluded.decision",
+                (clip_id, decision),
+            )
+
+    def save_clip_edit(self, clip_id: str, *, title: str, start: float, end: float,
+                       file: str, settings: dict) -> None:
+        with self._lock, self._conn() as c:
+            c.execute(
+                "UPDATE clips SET title=?, start_s=?, end_s=?, file=?, updated_at=? WHERE id=?",
+                (title, start, end, file, _now(), clip_id),
+            )
+            c.execute(
+                "INSERT INTO clip_reviews (clip_id, decision, settings) VALUES (?, 'draft', ?) "
+                "ON CONFLICT(clip_id) DO UPDATE SET decision='draft', settings=excluded.settings",
+                (clip_id, json.dumps(settings, ensure_ascii=False)),
+            )
+
+    def pending_clips(self, *, approved_only: bool = False) -> list[dict]:
+        approval = " AND r.decision='approved'" if approved_only else ""
         with self._conn() as c:
             rows = c.execute(
                 "SELECT c.*, v.url AS source_url, v.title AS source_title "
-                "FROM clips c JOIN videos v ON v.id=c.video_id WHERE c.uploaded=0 ORDER BY c.created_at"
+                "FROM clips c JOIN videos v ON v.id=c.video_id "
+                "LEFT JOIN clip_reviews r ON r.clip_id=c.id WHERE c.uploaded=0 "
+                "AND NOT EXISTS (SELECT 1 FROM deleted_clips d WHERE d.clip_id=c.id)"
+                + approval + " ORDER BY c.created_at"
             ).fetchall()
         return [dict(r) for r in rows]
 

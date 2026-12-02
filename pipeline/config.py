@@ -103,6 +103,7 @@ class SubtitleCfg:
     margin_v: int = 420
     margin_h: int = 70
     max_chars: int = 22
+    max_words: int = 0              # 0 = ограничивать только длину строки
     color: str = "&H00FFFFFF"        # AABBGGRR, белый
     highlight: str = "&H0000FFFF"    # AABBGGRR, жёлтый
 
@@ -112,7 +113,8 @@ class RenderCfg:
     width: int = 1080
     height: int = 1920
     fps: int = 30
-    reframe: str = "blur"            # blur | crop
+    reframe: str = "blur"            # smart | blur | crop
+    stack_faces: bool = True         # smart: два разнесённых собеседника в двух панелях
     blur: int = 28
     encoder: str = "auto"            # auto | nvenc | x264
     crf: int = 20
@@ -125,6 +127,7 @@ class RenderCfg:
 @dataclass
 class UploadCfg:
     enabled: bool = False
+    approved_only: bool = False
     platform: str = "youtube"
     client_secret: str = "secrets/client_secret.json"
     token_file: str = "secrets/youtube_token.json"

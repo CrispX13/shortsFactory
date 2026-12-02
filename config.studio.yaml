@@ -1,0 +1,26 @@
+source:
+  mode: inbox
+transcribe:
+  model: small
+  device: auto
+  beam_size: 2
+clip:
+  count: 6
+  min_seconds: 12
+  target_seconds: 27
+  max_seconds: 50
+subtitles:
+  font: Arial
+  bold: true
+  font_size: 72
+  uppercase: true
+  outline: 7
+  margin_v: 700
+  max_words: 3
+  max_chars: 20
+render:
+  reframe: smart
+  stack_faces: true
+upload:
+  enabled: false
+  approved_only: true

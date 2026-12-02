@@ -64,6 +64,7 @@ subtitles:
   margin_v: 420            # отступ снизу: не даём интерфейсу Shorts перекрыть текст
   margin_h: 70
   max_chars: 22            # символов в строке
+  max_words: 0             # 0 = без лимита слов; 2–3 для коротких фраз по центру
   color: "&H00FFFFFF"      # белый
   highlight: "&H0000FFFF"  # жёлтый
 
@@ -71,7 +72,8 @@ render:
   width: 1080
   height: 1920
   fps: 30
-  reframe: blur            # blur — видео по центру на размытом фоне | crop — обрезка по центру
+  reframe: smart           # smart — по лицам и планам | blur — общий план | crop — по центру
+  stack_faces: true        # показать двух собеседников на общем плане в отдельных панелях
   blur: 28
   encoder: auto            # auto | nvenc | x264
   crf: 20
@@ -81,6 +83,7 @@ render:
 
 upload:
   enabled: false           # true — сразу выгружать готовые клипы
+  approved_only: true      # выгружать только клипы, одобренные в студии
   platform: youtube
   client_secret: secrets/client_secret.json
   token_file: secrets/youtube_token.json

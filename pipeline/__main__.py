@@ -130,6 +130,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("doctor", help="проверить окружение")
 
+    p_studio = sub.add_parser("studio", help="открыть локальную студию Shorts")
+    p_studio.add_argument("--port", type=int, default=8765)
+    p_studio.add_argument("--no-browser", action="store_true")
+
     p_ch = sub.add_parser("channels", help="каналы для автоскачивания")
     p_ch.add_argument("action", nargs="?", default="list", choices=["list", "add"])
     p_ch.add_argument("value", nargs="?")
@@ -151,6 +155,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "doctor":
         return cmd_doctor(cfg, tools, state)
+
+    if args.cmd == "studio":
+        from .studio import serve
+        try:
+            serve(cfg, tools, state, port=args.port, open_browser=not args.no_browser)
+        except (OSError, OverflowError) as exc:
+            print(f"Не удалось запустить студию: {exc}", file=sys.stderr)
+            return 2
+        return 0
 
     if args.cmd == "channels":
         return cmd_channels(cfg, tools, state, args.action, args.value)

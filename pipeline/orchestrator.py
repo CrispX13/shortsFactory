@@ -5,7 +5,7 @@ import json
 import logging
 import shutil
 import time
-from datetime import datetime
+from collections.abc import Callable
 from pathlib import Path
 
 from . import fetch, render, select, transcribe, upload
@@ -63,7 +63,7 @@ def scan_inbox(cfg: Config) -> list[Path]:
 
 
 # ------------------------------------------------------------------ одно видео
-def _clip_meta(cfg: Config, clip: dict, video: Path, idx: int) -> dict:
+def _clip_meta(cfg: Config, clip: dict, video: Path) -> dict:
     return {
         "title": clip.get("title") or "Фрагмент",
         "description": clip.get("description") or "",
@@ -73,18 +73,38 @@ def _clip_meta(cfg: Config, clip: dict, video: Path, idx: int) -> dict:
         "end": clip["end"],
         "score": clip.get("score"),
         "selection": clip.get("selection"),
+        "reason": clip.get("reason"),
         "source": str(video),
     }
 
 
 def process_video(cfg: Config, tools: Tools, state: State, video: Path, *,
                   url: str | None = None, title: str | None = None,
-                  force: bool = False, do_upload: bool | None = None) -> list[dict]:
+                  force: bool = False, do_upload: bool | None = None,
+                  draft_only: bool = False,
+                  progress: Callable[[float, float], None] | None = None) -> list[dict]:
+    video = video.resolve()
+    try:
+        return _process_video(cfg, tools, state, video, url=url, title=title,
+                              force=force, do_upload=do_upload, draft_only=draft_only,
+                              progress=progress)
+    except Exception as exc:
+        state.add_video(video.stem, url=url, title=title, file=str(video))
+        state.set_status(video.stem, "failed", str(exc)[-700:])
+        raise
+
+
+def _process_video(cfg: Config, tools: Tools, state: State, video: Path, *,
+                   url: str | None, title: str | None, force: bool,
+                   do_upload: bool | None, draft_only: bool,
+                   progress: Callable[[float, float], None] | None) -> list[dict]:
     vid = video.stem
     prev = state.get_video(vid)
     if prev and prev.get("status") == "done" and not force:
-        LOG.info("«%s» уже обработано — пропускаю", video.name)
-        return state.clips_for(vid)
+        existing = state.clips_for(vid)
+        if draft_only or any(c["file"] for c in existing):
+            LOG.info("«%s» уже обработано — пропускаю", video.name)
+            return existing
 
     info = ffprobe_info(tools.ffprobe, video)
     duration = media_duration(info)
@@ -103,12 +123,22 @@ def process_video(cfg: Config, tools: Tools, state: State, video: Path, *,
     if not transcript_path.exists() and duration > 3 * 3600:
         LOG.warning("видео длиннее 3 часов — расшифровка займёт очень долго")
 
-    transcript = transcribe.transcribe(cfg, tools, video, force=force)
+    state.set_status(vid, "transcribing")
+    transcript = transcribe.transcribe(cfg, tools, video, force=force, progress=progress)
+    state.set_status(vid, "selecting")
     clips = select.select_clips(cfg, transcript)
     if not clips:
         state.set_status(vid, "failed", "не удалось выбрать фрагменты (нет речи?)")
         return []
 
+    if draft_only:
+        for i, clip in enumerate(clips, start=1):
+            meta = _clip_meta(cfg, clip, video)
+            state.add_clip({**meta, "id": f"{vid}_c{i:02d}", "video_id": vid})
+        state.set_status(vid, "done")
+        return state.clips_for(vid)
+
+    state.set_status(vid, "rendering")
     outdir = cfg.outbox / vid
     outdir.mkdir(parents=True, exist_ok=True)
     if force:  # старые версии клипов с другими именами не должны мешаться
@@ -118,7 +148,7 @@ def process_video(cfg: Config, tools: Tools, state: State, video: Path, *,
     meta_all = []
     saved: list[dict] = []
     for i, clip in enumerate(clips, start=1):
-        meta = _clip_meta(cfg, clip, video, i)
+        meta = _clip_meta(cfg, clip, video)
         name = f"{i:02d}_{slugify(meta['title'])}"
         out_file = outdir / f"{name}.mp4"
         try:
@@ -164,14 +194,15 @@ def upload_pending(cfg: Config, state: State, *, limit: int = 10) -> int:
     if not cfg.upload.enabled:
         LOG.info("автовыгрузка выключена (upload.enabled: false)")
         return 0
-    pending = state.pending_clips()[:limit]
+    pending = [clip for clip in state.pending_clips(approved_only=cfg.upload.approved_only)
+               if clip["file"] and Path(clip["file"]).is_file()][:limit]
     if not pending:
         return 0
     LOG.info("к выгрузке: %d, %s", len(pending), upload.quota_note(cfg, len(pending)))
     done = 0
     for clip in pending:
         f = Path(clip["file"] or "")
-        if not f.exists():
+        if not f.is_file():
             continue
         try:
             url = upload.upload_clip(cfg, clip, f)
@@ -249,18 +280,26 @@ def run_once(cfg: Config, tools: Tools, state: State, *, limit: int | None = Non
         summary["inbox"] += 1
         summary["processed"] += 1
         summary["clips"] += len(clips)
-        _archive_source(cfg, path)
+        _archive_source(cfg, state, path)
 
     summary["uploaded"] = upload_pending(cfg, state)
     return summary
 
 
-def _archive_source(cfg: Config, path: Path) -> None:
+def _archive_source(cfg: Config, state: State, path: Path) -> None:
     """Убрать обработанный файл из inbox, чтобы не обрабатывать повторно."""
+    row = state.get_video(path.stem)
+    if not row or row["status"] not in ("done", "skipped"):
+        return
     done_dir = cfg.work / "processed"
     done_dir.mkdir(parents=True, exist_ok=True)
+    target = done_dir / path.name
+    if target.exists():
+        LOG.warning("файл с именем %s уже в архиве, исходник остался в inbox", path.name)
+        return
     try:
-        shutil.move(str(path), str(done_dir / path.name))
+        shutil.move(str(path), str(target))
+        state.add_video(path.stem, file=str(target.resolve()))
     except Exception as e:
         LOG.warning("не удалось убрать %s из inbox: %s", path.name, e)
 
@@ -273,14 +312,18 @@ def watch(cfg: Config, tools: Tools, state: State) -> None:
     while True:
         try:
             now = time.time()
-            if now - last_channels >= interval:
+            if (cfg.source.mode or "both") in ("channels", "both") and now - last_channels >= interval:
                 poll_channels(cfg, tools, state)
                 last_channels = now
             for row in state.videos_with_status("new"):
                 url = row.get("url")
                 path = Path(row["file"]) if row.get("file") else None
                 if path is None and url:
-                    path, info = fetch.download(url, cfg, tools)
+                    try:
+                        path, info = fetch.download(url, cfg, tools)
+                    except Exception as e:
+                        LOG.error("скачивание %s не удалось: %s", url, e)
+                        continue
                     state.add_video(row["id"], url=url, title=info.get("title") or row["id"],
                                     file=str(path))
                 if path and path.exists():
@@ -291,7 +334,7 @@ def watch(cfg: Config, tools: Tools, state: State) -> None:
                 if state.get_video(path.stem):
                     continue
                 process_video(cfg, tools, state, path)
-                _archive_source(cfg, path)
+                _archive_source(cfg, state, path)
             upload_pending(cfg, state)
         except KeyboardInterrupt:
             LOG.info("остановлено пользователем")

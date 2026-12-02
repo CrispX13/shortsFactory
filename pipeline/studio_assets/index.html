@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shorts Factory</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script defer src="/studio.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">▶</span> Shorts Factory</div>
+    <div id="job" role="status" hidden></div>
+    <button class="primary" id="import-open" type="button">Добавить видео</button>
+  </header>
+  <main>
+    <aside class="library panel" aria-label="Библиотека">
+      <label for="project-list">Исходник</label>
+      <select id="project-list"><option>Загрузка…</option></select>
+      <p class="project-status" id="project-status" role="status"></p>
+      <button id="retry" type="button" hidden>Повторить обработку</button>
+      <div class="list-heading"><h2>Клипы <span id="clip-count"></span></h2>
+        <button id="new-clip" type="button" aria-label="Добавить клип вручную" title="Добавить клип вручную" hidden>+</button></div>
+      <ul id="clips" aria-label="Клипы"></ul>
+      <div id="delete-notice" hidden>
+        <p id="delete-message" role="status"></p>
+        <button id="undo-delete" type="button" hidden>Вернуть</button>
+      </div>
+    </aside>
+    <section class="stage panel" aria-label="Предпросмотр">
+      <div class="stage-bar">
+        <h1 id="stage-title">Предпросмотр</h1>
+        <div class="view-toggle" id="view-toggle" hidden>
+          <button type="button" id="view-cut" aria-pressed="false">Вертикаль</button>
+          <button type="button" id="view-source" aria-pressed="false">Исходник</button>
+        </div>
+      </div>
+      <div id="empty" class="empty"><p>Добавьте видео или выберите клип в библиотеке.</p></div>
+      <p id="player-error" class="error" hidden>Браузер не открыл этот исходник. Выставьте границы по расшифровке и отрендерите MP4.</p>
+      <div id="viewport" class="viewport" hidden>
+        <video id="player" aria-label="Предпросмотр выбранного клипа" controls playsinline preload="metadata"></video>
+      </div>
+      <div id="timeline" class="timeline" hidden>
+        <label class="sr-only" for="seek">Позиция в исходнике</label>
+        <input id="seek" type="range" min="0" step="0.04" value="0">
+        <div class="timeline-meta">
+          <div><output id="playhead">0:00.00</output> / <output id="source-duration"></output></div>
+          <label><input id="loop" type="checkbox" checked> Повторять отрезок</label>
+          <button type="button" id="zoom-timeline" aria-pressed="true">Весь исходник</button>
+        </div>
+      </div>
+    </section>
+    <form class="editor panel" id="editor" hidden>
+      <div class="edit-heading"><h2>Монтаж</h2><span id="decision"></span></div>
+      <p id="reason" class="muted" hidden></p>
+      <label for="title">Название</label>
+      <input id="title" maxlength="100" required>
+      <div class="fields">
+        <div><label for="start">Начало, с</label><input id="start" type="number" step="0.01" min="0" required>
+          <button type="button" id="mark-start">С позиции плеера</button></div>
+        <div><label for="end">Конец, с</label><input id="end" type="number" step="0.01" min="0" required>
+          <button type="button" id="mark-end">С позиции плеера</button></div>
+      </div>
+      <p id="cut-length" class="muted"></p>
+      <details id="pace">
+        <summary>Темп и вырезы</summary>
+        <p class="muted">Укажите начало и конец выреза в секундах исходника.</p>
+        <label><input id="skip-cuts" type="checkbox" checked> Пропускать вырезы при просмотре исходника</label>
+        <div id="cuts"></div>
+        <button id="add-cut" type="button">Добавить вырез</button>
+        <div id="pause-suggestions"></div>
+      </details>
+      <div class="fields">
+        <div><label for="reframe">Кадрирование</label><select id="reframe">
+          <option value="smart">По лицам</option><option value="blur">Общий план</option><option value="crop">По центру</option>
+        </select></div>
+        <div><label for="captions">Субтитры</label><select id="captions">
+          <option value="karaoke">Подсветка слов</option><option value="plain">Обычные</option><option value="none">Скрыты</option>
+        </select></div>
+      </div>
+      <details id="shot-editor">
+        <summary>Кадрирование по планам</summary>
+        <p class="muted">Выберите найденный план или задайте интервал вручную.</p>
+        <div id="shot-picks"></div>
+        <div id="framing-edits"></div>
+        <button id="add-framing" type="button">Добавить интервал</button>
+      </details>
+      <details id="transcript">
+        <summary>Правка субтитров</summary>
+        <p class="muted">Исправьте слово. Чтобы скрыть его, оставьте поле пустым.</p>
+        <div id="words" aria-label="Слова в выбранном отрезке"></div>
+      </details>
+      <p id="edit-message" role="status" hidden></p>
+      <div id="editor-actions">
+        <button class="primary" id="render" type="submit">Рендер MP4</button>
+        <div class="review">
+          <button type="button" id="approve">Одобрить</button>
+          <button type="button" id="reject">Отклонить</button>
+        </div>
+        <a id="download" class="button export" hidden download>Скачать MP4</a>
+      </div>
+    </form>
+  </main>
+  <dialog id="import-dialog">
+    <div class="dialog-body">
+      <div class="edit-heading"><h2>Добавить видео</h2><button id="close-import" aria-label="Закрыть" type="button">×</button></div>
+      <form id="url-form">
+        <label for="import-url">Ссылка на YouTube</label>
+        <div class="import-row"><input id="import-url" type="url" required placeholder="https://youtu.be/…"><button class="primary">Импорт</button></div>
+      </form>
+      <form id="file-form">
+        <label for="import-file">Видео с компьютера</label>
+        <div class="import-row"><input id="import-file" type="file" accept="video/*,.mkv,.webm,.mov,.avi" required><button>Импорт</button></div>
+      </form>
+      <p id="import-error" class="error" role="status" hidden></p>
+    </div>
+  </dialog>
+</body>
+</html>
