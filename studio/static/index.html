@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shorts Factory — из выпуска в моменты</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css?v=4"><script src="/static/app.js?v=4" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="Shorts Factory"><span class="brand-icon">▶</span><span>SHORTS<span class="brand-light">FACTORY</span></span></a>
+    <div class="workspace-label">ЛОКАЛЬНАЯ СТУДИЯ</div>
+    <button id="nav-pipeline" class="nav-button nav-active" data-tab="pipeline"><span>▧</span> Конвейер <span class="nav-dot"></span></button>
+    <button id="nav-autopilot" class="nav-button" data-tab="autopilot"><span>⚡</span> Автопилот YouTube <span id="nav-channels-badge" class="nav-badge" hidden>0</span></button>
+    <button id="open-settings" class="nav-button"><span>⚙</span> Настройки модели</button>
+    <div class="sidebar-bottom"><span class="live-dot"></span> На вашем компьютере<p>Исходники, расшифровки и готовые ролики хранятся локально.</p><div class="version">WORKSPACE / 01</div></div>
+  </aside>
+  <main>
+    <header><div class="breadcrumb">Студия <span>/</span> <strong id="breadcrumb-tab">Конвейер</strong></div><div class="header-pills"><span id="yt-pill" class="health-pill warn" hidden>YouTube не подключён</span><div id="health-pill" class="health-pill">Проверяем подключение…</div></div></header>
+
+    <!-- ===================== ВКЛАДКА 1: КОНВЕЙЕР ===================== -->
+    <div id="tab-pipeline">
+      <section class="intro"><div><div class="eyebrow">МЕНЬШЕ РУТИНЫ. БОЛЬШЕ МОМЕНТОВ.</div><h1>Длинный выпуск.<br><span>Короткие истории.</span></h1><p>Добавьте видео, вставьте ссылку или подключите каналы в Автопилоте —<br class="desktop-break"> конвейер сам скачает, нарежет и опубликует Shorts.</p></div><div class="spec"><span>9:16</span><div>1080 × 1920<br>30–60 секунд</div></div></section>
+      <div class="studio-grid">
+        <section class="panel source-panel">
+          <div class="panel-heading"><h2><span class="step-number">01</span> Исходник</h2><span class="small-label">ВИДЕО → SHORTS</span></div>
+          <form id="upload-form">
+            <label id="dropzone" class="dropzone" tabindex="0" for="file-input"><input id="file-input" type="file" accept=".mp4,.mov,.mkv,.webm,.m4v,.avi,.mts" hidden><span class="upload-icon">↥</span><strong id="file-name">Перетащите видео сюда</strong><span id="file-note">или нажмите, чтобы выбрать файл</span><small>MP4 · MOV · MKV · WEBM · AVI</small></label>
+            <div class="url-inline">
+              <input id="video-url-input" type="url" placeholder="Или вставьте ссылку на YouTube-видео (https://www.youtube.com/watch?v=...)">
+              <button id="video-url-button" class="secondary" type="button">По ссылке ↗</button>
+            </div>
+            <div class="field"><label for="context">Контекст для редактора <span>необязательно</span></label><textarea id="context" rows="3" placeholder="Например: интервью для предпринимателей. Ищем неожиданные истории, конкретные ошибки и полезные выводы."></textarea><small>Тематику модель определит сама. Здесь можно задать аудиторию и предпочтения.</small></div>
+            <div class="fields-row"><div class="field"><label for="max-clips">Максимум роликов</label><select id="max-clips"><option>3</option><option>5</option><option>6</option><option selected>7</option><option>10</option><option>12</option></select></div><div class="field"><label for="layout">Вертикальный кадр</label><select id="layout"><option value="blur">Весь кадр + размытый фон</option><option value="crop">Обрезка по центру</option></select></div></div>
+            <div class="layout-note" id="layout-note">Сохраняет всех участников и изображение на экране.</div>
+            <div class="banner-toggle-card">
+              <div class="banner-toggle-row">
+                <label class="banner-check-label" for="context-banner">
+                  <input id="context-banner" type="checkbox">
+                  <span><strong>Надпись-контекст сверху видео (лозунг)</strong></span>
+                </label>
+                <select id="banner-seconds" aria-label="Длительность показа верхней надписи">
+                  <option value="5">Скрыть через 5 сек</option>
+                  <option value="7" selected>Скрыть через 7 сек</option>
+                  <option value="10">Скрыть через 10 сек</option>
+                  <option value="0">Держать весь ролик</option>
+                </select>
+              </div>
+              <small>Крупный текст с чёрной обводкой сверху кадра: сразу объясняет зрителю, кто, о чём и зачем говорит в этом отрывке.</small>
+            </div>
+            <button id="upload-button" class="primary" type="submit" disabled>Запустить конвейер <span>↗</span></button>
+            <div id="upload-status" class="form-status" role="status"></div>
+          </form>
+          <div class="folder-block"><div><strong>Приём из папки</strong><label class="toggle"><input id="watch-folder" type="checkbox" checked><span></span></label></div><p>Можно просто положить видео в <code>incoming</code>.<br>Обработка начнётся после стабилизации файла.</p><button id="copy-incoming" class="text-button">Скопировать путь к папке ↗</button></div>
+        </section>
+        <section class="panel queue-panel"><div class="panel-heading"><h2><span class="step-number">02</span> Задания</h2><span id="queue-count" class="counter">0</span></div><div id="jobs" aria-live="polite"><div class="empty"><span>▤</span><h3>Здесь начнётся история</h3><p>Загрузите первый выпуск или добавьте каналы в Автопилоте.<br>Ход обработки появится здесь.</p></div></div><div class="queue-foot">Скачивание → Расшифровка → Отбор → Монтаж → YouTube</div></section>
+      </div>
+      <section id="detail" class="detail" hidden></section>
+    </div>
+
+    <!-- ===================== ВКЛАДКА 2: АВТОПИЛОТ YOUTUBE ===================== -->
+    <div id="tab-autopilot" hidden>
+      <section class="intro">
+        <div>
+          <div class="eyebrow">ПОЛНЫЙ АВТОКОНВЕЙЕР</div>
+          <h1>Каналы → Нарезка →<br><span>Ваш YouTube.</span></h1>
+          <p>Укажите 3–5 каналов-источников и подключите свой YouTube-канал.<br class="desktop-break"> Как только выйдет новое видео, конвейер сам скачает его, нарежет Shorts и опубликует.</p>
+        </div>
+        <div class="spec"><span>24/7</span><div>Автослежение<br>и публикация</div></div>
+      </section>
+
+      <div class="studio-grid">
+        <!-- Левая панель: Отслеживаемые каналы -->
+        <section class="panel">
+          <div class="panel-heading">
+            <h2><span class="step-number">01</span> Отслеживаемые каналы</h2>
+            <span id="channels-count" class="counter">0</span>
+          </div>
+          <div class="panel-body">
+            <form id="channels-add-form">
+              <div class="field first-field">
+                <label for="channel-urls-input">Ссылки на YouTube-каналы <span>по одной в строке</span></label>
+                <textarea id="channel-urls-input" rows="4" placeholder="https://www.youtube.com/@channel1&#10;https://www.youtube.com/@channel2&#10;https://www.youtube.com/channel/UC..."></textarea>
+                <small>При добавлении канала его последний длинный ролик сразу пойдёт в обработку, а дальше конвейер будет автоматически ловить все новинки.</small>
+              </div>
+              <div class="autopilot-actions">
+                <button id="channels-add-button" class="primary" type="submit">Добавить каналы и запустить <span>↗</span></button>
+              </div>
+              <div id="channels-status" class="form-status" role="status"></div>
+            </form>
+
+            <div class="autopilot-controls">
+              <label class="banner-check-label" for="auto-watch-channels">
+                <input id="auto-watch-channels" type="checkbox" checked>
+                <span>Автоматически проверять каналы</span>
+              </label>
+              <div class="inline-select">
+                <label for="channel-poll-minutes">Интервал:</label>
+                <select id="channel-poll-minutes">
+                  <option value="5">5 мин</option>
+                  <option value="10" selected>10 мин</option>
+                  <option value="15">15 мин</option>
+                  <option value="30">30 мин</option>
+                  <option value="60">60 мин</option>
+                </select>
+                <button id="poll-channels-now" class="secondary" type="button">Проверить сейчас ↻</button>
+              </div>
+            </div>
+
+            <div id="channels-list" class="channels-list">
+              <div class="empty compact"><span>▤</span><h3>Каналы не добавлены</h3><p>Вставьте ссылки на 3–5 каналов выше — система начнёт следить за ними.</p></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Правая панель: Мой YouTube-канал для публикации -->
+        <section class="panel">
+          <div class="panel-heading">
+            <h2><span class="step-number">02</span> Мой YouTube-канал</h2>
+            <span id="yt-badge" class="badge">Не подключён</span>
+          </div>
+          <div class="panel-body">
+            <div id="yt-account-card" class="yt-card">
+              <div id="yt-account-info">
+                <strong>YouTube-канал не подключён</strong>
+                <p>Чтобы конвейер сам выкладывал готовые Shorts, подключите ваш аккаунт через официальный вход Google (OAuth 2.0).</p>
+              </div>
+              <div id="yt-auth-link-box" class="auth-link-box" hidden></div>
+            </div>
+
+            <div class="yt-steps">
+              <div class="yt-step">
+                <div class="yt-step-head">
+                  <strong>Шаг 1. Файл OAuth <code>client_secret.json</code></strong>
+                  <span id="yt-secret-badge" class="badge">Не загружен</span>
+                </div>
+                <div class="yt-step-actions">
+                  <input id="yt-secret-file" type="file" accept=".json" hidden>
+                  <button id="yt-secret-btn" class="secondary" type="button">Загрузить client_secret.json ↑</button>
+                </div>
+                <details class="yt-help">
+                  <summary>Где взять client_secret.json (за 2 минуты, бесплатно)?</summary>
+                  <ol>
+                    <li>Откройте <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a> и включите <b>YouTube Data API v3</b>.</li>
+                    <li>В меню <b>OAuth consent screen</b> выберите <b>External</b>, добавьте свой Google-аккаунт в <b>Test users</b>.</li>
+                    <li>В <b>Credentials → Create Credentials → OAuth client ID</b> выберите тип <b>Desktop app</b> и скачайте JSON.</li>
+                    <li>Загрузите этот файл кнопкой выше. Google не принимает прямой логин/пароль — OAuth безопасен и работает автоматически после одного входа.</li>
+                  </ol>
+                </details>
+              </div>
+
+              <div class="yt-step">
+                <div class="yt-step-head">
+                  <strong>Шаг 2. Вход в ваш YouTube-аккаунт</strong>
+                </div>
+                <div class="yt-step-actions">
+                  <button id="yt-connect-btn" class="primary" type="button">Войти в мой YouTube-канал (Google) <span>↗</span></button>
+                  <button id="yt-disconnect-btn" class="secondary danger-btn" type="button" hidden>Отключить канал</button>
+                </div>
+              </div>
+            </div>
+
+            <form id="upload-settings-form" class="upload-settings-form">
+              <div class="banner-toggle-card">
+                <div class="banner-toggle-row">
+                  <label class="banner-check-label" for="auto-upload-toggle">
+                    <input id="auto-upload-toggle" type="checkbox">
+                    <span><strong>Автоматически загружать готовые Shorts на мой канал</strong></span>
+                  </label>
+                </div>
+                <small>Как только конвейер нарежет клипы из нового видео, они сразу уйдут на ваш YouTube-канал.</small>
+              </div>
+
+              <div class="fields-row">
+                <div class="field">
+                  <label for="upload-privacy">Видимость роликов</label>
+                  <select id="upload-privacy">
+                    <option value="public" selected>Открытый доступ (public)</option>
+                    <option value="unlisted">Доступ по ссылке (unlisted)</option>
+                    <option value="private">Закрытый / черновик (private)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="upload-title-suffix">Суффикс заголовка</label>
+                  <input id="upload-title-suffix" placeholder=" #shorts" value=" #shorts">
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="upload-tags">Теги через запятую</label>
+                <input id="upload-tags" placeholder="shorts, нарезка, лучшее">
+              </div>
+
+              <div class="field">
+                <label for="yt-cookies-browser">Cookies браузера для скачивания <span>если YouTube просит проверку</span></label>
+                <select id="yt-cookies-browser">
+                  <option value="">Не использовать</option>
+                  <option value="chrome">Chrome</option>
+                  <option value="edge">Edge</option>
+                  <option value="firefox">Firefox</option>
+                  <option value="brave">Brave</option>
+                </select>
+              </div>
+
+              <div id="upload-settings-status" class="form-status" role="status"></div>
+              <button class="primary mt-16" type="submit">Сохранить настройки автопилота <span>✓</span></button>
+            </form>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <footer><span>Создано для разговорных видео, интервью и комментариев.</span><span>Сильные моменты важнее количества.</span></footer>
+  </main>
+
+  <dialog id="settings-dialog"><form id="settings-form"><div class="dialog-heading"><div><div class="eyebrow">ПОДКЛЮЧЕНИЕ И РАСПОЗНАВАНИЕ</div><h2>Настройки студии</h2></div><button type="button" id="close-settings" class="icon-button" aria-label="Закрыть">×</button></div>
+    <div class="field"><label for="provider">Языковая модель</label><select id="provider"><option value="ollama">Ollama — локальная модель</option><option value="openai">Внешний OpenAI-совместимый API</option></select></div>
+    <div class="field"><label for="base-url">Адрес сервиса</label><input id="base-url" required placeholder="http://127.0.0.1:11434"></div>
+    <div class="field"><label for="model">Название модели</label><input id="model" required placeholder="qwen3:8b"></div>
+    <div id="key-field" class="field" hidden><label for="api-key">API-ключ</label><input id="api-key" type="password" autocomplete="new-password" placeholder="Ключ сервиса"><small>Сохраняется на этом компьютере. При внешнем API текст расшифровки отправляется провайдеру.</small></div>
+    <div class="fields-row"><div class="field"><label for="asr-model">Модель распознавания</label><select id="asr-model"><option value="tiny">Tiny — проверка запуска</option><option value="base">Base — быстрее</option><option value="small">Small — баланс</option><option value="medium">Medium — точнее</option><option value="large-v3">Large v3 — точнее, тяжелее</option><option value="turbo">Turbo</option></select></div><div class="field"><label for="device">Вычисления Whisper</label><select id="device"><option value="cpu">CPU — готово к работе</option><option value="cuda">NVIDIA CUDA</option></select></div></div>
+    <div class="field"><label for="language">Язык речи</label><select id="language"><option value="auto">Определять автоматически</option><option value="ru">Русский</option><option value="en">English</option><option value="uk">Українська</option><option value="kk">Қазақша</option><option value="de">Deutsch</option><option value="es">Español</option><option value="fr">Français</option></select></div>
+    <div class="banner-toggle-card">
+      <div class="banner-toggle-row">
+        <label class="banner-check-label" for="settings-context-banner">
+          <input id="settings-context-banner" type="checkbox">
+          <span><strong>Добавлять надпись-контекст (лозунг) сверху видео</strong></span>
+        </label>
+        <select id="settings-banner-seconds" aria-label="Длительность показа надписи">
+          <option value="5">5 сек</option>
+          <option value="7" selected>7 сек</option>
+          <option value="10">10 сек</option>
+          <option value="0">Весь ролик</option>
+        </select>
+      </div>
+      <small>Крупный жирный текст сверху с толстой чёрной обводкой (о чём идёт разговор в ролике).</small>
+    </div>
+    <p class="settings-note">Первый запуск скачает выбранную модель распознавания. Для CUDA нужны совместимые CUDA/cuDNN; по умолчанию используется CPU. Новые настройки применяются к новым заданиям.</p>
+    <div id="settings-status" class="form-status" role="status"></div><button type="submit" class="primary">Сохранить настройки <span>✓</span></button>
+  </form></dialog>
+  <div id="toast" role="status" hidden></div>
+</body></html>

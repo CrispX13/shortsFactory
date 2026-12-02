@@ -1,0 +1,14 @@
+fastapi>=0.115,<1
+uvicorn>=0.34,<1
+python-multipart>=0.0.20,<1
+httpx>=0.28,<1
+faster-whisper>=1.1,<2
+# faster-whisper 1.2 uses metadata_errors, removed in newer PyAV.
+av>=14,<16
+imageio-ffmpeg>=0.6,<1
+python-dotenv>=1,<2
+opencv-python-headless>=4.10,<5
+yt-dlp>=2025.1
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.1
+google-auth-httplib2>=0.1
